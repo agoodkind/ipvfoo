@@ -590,6 +590,8 @@ const tabMap = new SaveableMap(TabInfo, "tab/")
 // requestId -> RequestInfo
 const requestMap = new SaveableMap(RequestInfo, "req/");
 
+const nativeLookups = newMap();
+
 // Firefox-only domain->ip cache, to help work around
 // https://bugzilla.mozilla.org/show_bug.cgi?id=1395020
 const IP_CACHE_LIMIT = 1024;
@@ -1048,6 +1050,13 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
   if (!requestInfo) {
     return;
   }
+  let addr = details.ip;
+  if (!addr && IS_SAFARI) {
+    const lookup = observedAddress(parseUrl(details.url).domain);
+    nativeLookups[details.requestId] = lookup;
+    addr = await lookup;
+    delete nativeLookups[details.requestId];
+  }
   const tabInfos = [];
   for (const [tabId, tabBorn] of Object.entries(requestInfo.tabIdToBorn)) {
     const tabInfo = tabMap[tabId];
@@ -1064,7 +1073,6 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
     return;
   }
 
-  let addr = details.ip;
   let fromCache = details.fromCache;
 
   if (!fromCache) {
@@ -1117,6 +1125,10 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
 
 const forgetRequest = wrap(async (details) => {
   await storageReady;
+  const pendingLookup = nativeLookups[details.requestId];
+  if (pendingLookup) {
+    await pendingLookup;
+  }
   const requestInfo = requestMap.remove(details.requestId);
   if (!requestInfo?.domain) {
     return;

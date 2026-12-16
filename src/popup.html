@@ -84,6 +84,18 @@ img {
   float: left;
   padding: 6px;
 }
+body.safari {
+  color-scheme: light dark;
+}
+body.safari .safari-scroll-wrapper {
+  max-height: 600px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+body.safari .safari-scroll-wrapper .border {
+  display: block;
+  float: none;
+}
 
 .snippedTextInvisible {
   /* When JS removes this style, the snipped text becomes visible. */
