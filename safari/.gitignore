@@ -1,0 +1,8 @@
+.make/
+.config/
+.derived-data/
+Derived/
+IPvFoo.xcworkspace
+IPvFoo.xcodeproj
+Products/
+Config/local.xcconfig
