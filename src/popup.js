@@ -33,6 +33,15 @@ window.onload = async function() {
   table = document.getElementById("addr_table");
   table.onmousedown = handleMouseDown;
 
+  if (IS_SAFARI) {
+    document.body.classList.add("safari");
+    const wrapper = document.createElement("div");
+    wrapper.className = "safari-scroll-wrapper";
+    while (document.body.firstChild) {
+      wrapper.appendChild(document.body.firstChild);
+    }
+    document.body.appendChild(wrapper);
+  }
   if (IS_MOBILE) {
     document.getElementById("mobile_footer").style.display = "flex";
 
@@ -241,7 +250,7 @@ function scrollbarHack() {
   }
   setTimeout(() => {
     const e = document.documentElement;
-    if (e.scrollHeight > e.clientHeight) {
+    if (e.scrollHeight > e.clientHeight && !IS_SAFARI) {
       document.body.style.paddingRight = '20px';
     } else if (!redrawn) {
       document.body.classList.toggle('force-redraw');

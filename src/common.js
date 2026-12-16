@@ -19,6 +19,8 @@ limitations under the License.
 // Requires <script src="iputil.js">
 
 const IS_MOBILE = /\bMobile\b/.test(navigator.userAgent);
+const IS_SAFARI = /\bSafari\//.test(navigator.userAgent) &&
+    !/\b(Chrome|Chromium|Edg|Firefox)\//.test(navigator.userAgent);
 
 // Domain flags are bitwise-OR'd across all connections to a domain.
 const DFLAG_MASK = 0xFF00;
