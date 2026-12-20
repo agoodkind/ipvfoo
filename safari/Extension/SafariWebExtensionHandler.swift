@@ -20,35 +20,38 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     let message = item?.userInfo?[SFExtensionMessageKey] as? [String: String]
     guard message?["cmd"] == Self.observedAddressCommand, let domain = message?["domain"] else {
       Log.extensionHandler.error("unsupported native message")
-      Self.reply(address: nil, to: context)
+      Self.reply(address: nil, source: nil, to: context)
       return
     }
     let reply = ContextReply(context: context)
-    Self.observedAddress(domain: domain) { address in
-      reply.send(address: address)
+    Self.observedAddress(domain: domain) { address, source in
+      reply.send(address: address, source: source)
     }
   }
 
   static func observedAddress(
-    domain: String, completion: @escaping @Sendable (String?) -> Void
+    domain: String, completion: @escaping @Sendable (String?, String) -> Void
   ) {
     do {
       if let address = try FlowStore.shared()?.address(for: domain, now: Date()) {
         Log.extensionHandler.debug("proxy address host=\(domain, privacy: .public)")
-        completion(address)
+        completion(address, "observer")
         return
       }
     } catch {
       Log.extensionHandler.error(
         "reading flow record failed: \(error.localizedDescription, privacy: .public)")
     }
-    DNSResolver.resolve(domain: domain, queue: queue, completion: completion)
+    DNSResolver.resolve(domain: domain, queue: queue) { address in
+      completion(address, "dns")
+    }
   }
 
-  static func reply(address: String?, to context: NSExtensionContext) {
+  static func reply(address: String?, source: String?, to context: NSExtensionContext) {
     var payload: [String: String] = [:]
     if let address {
       payload["address"] = address
+      payload["source"] = source
     }
     let response = NSExtensionItem()
     response.userInfo = [SFExtensionMessageKey: payload]
@@ -65,7 +68,7 @@ private final class ContextReply: @unchecked Sendable {
     self.context = context
   }
 
-  func send(address: String?) {
-    SafariWebExtensionHandler.reply(address: address, to: context)
+  func send(address: String?, source: String) {
+    SafariWebExtensionHandler.reply(address: address, source: source, to: context)
   }
 }

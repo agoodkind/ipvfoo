@@ -19,11 +19,10 @@ async function observedAddress(domain) {
   }
   const literal = ipLiteralOrNull(domain);
   if (literal) {
-    return literal;
+    return {address: literal};
   }
   try {
-    const result = await browser.runtime.sendNativeMessage("", {cmd: "observedAddress", domain});
-    return result?.address ?? null;
+    return await browser.runtime.sendNativeMessage("", {cmd: "observedAddress", domain});
   } catch (err) {
     console.warn("observedAddress", domain, err);
     return null;

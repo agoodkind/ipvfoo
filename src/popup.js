@@ -401,6 +401,11 @@ function makeRow(isFirst, tuple) {
     cacheTd.style.paddingLeft = '0';
   }
 
+  if (flags & AFLAG_DNS) {
+    cacheTd.style.paddingLeft = '6pt';
+    cacheTd.appendChild(document.createTextNode("DNS estimate"));
+  }
+
   tr._domain = domain;
   tr.appendChild(domainTd);
   tr.appendChild(addrTd);

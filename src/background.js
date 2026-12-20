@@ -1052,10 +1052,13 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
     return;
   }
   let addr = details.ip;
+  let dnsEstimate = false;
   if (!addr && IS_SAFARI) {
     const lookup = observedAddress(parseUrl(details.url).domain);
     nativeLookups[details.requestId] = lookup;
-    addr = await lookup;
+    const result = await lookup;
+    addr = result?.address;
+    dnsEstimate = !!addr && result.source === "dns";
     delete nativeLookups[details.requestId];
   }
   const tabInfos = [];
@@ -1112,6 +1115,7 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
 
   // Address flags
   const aflags =
+      (dnsEstimate ? AFLAG_DNS : 0) |
       (requestInfo.prefetch ? AFLAG_PREFETCH : 0) |
       (details.tabId <= 0 ? AFLAG_WORKER : 0) |
       (fromCache ? AFLAG_CACHE : 0);

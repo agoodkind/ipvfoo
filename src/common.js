@@ -36,6 +36,7 @@ const DFLAG_TLS = 0x8000;  // TLS with an unknown HTTP version
 // Address flags refer to a specific connection, and are used to prioritize
 // which address is shown to the user.  The lowest numerical value wins.
 const AFLAG_MASK = 0xFF;
+const AFLAG_DNS = 0x8;  // Prefer an observed address over a DNS estimate.
 const AFLAG_PREFETCH = 0x4;
 const AFLAG_WORKER = 0x2;
 const AFLAG_CACHE = 0x1;
