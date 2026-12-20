@@ -12,12 +12,7 @@ import NetworkExtension
 
 // MARK: - TransparentProxyProvider
 
-final class TransparentProxyProvider: ObservingProxyProvider {
-  static let safariSigningIdentifiers: Set<String> = [
-    "com.apple.Safari",
-    "com.apple.SafariTechnologyPreview",
-    "com.apple.WebKit.Networking",
-  ]
+final class TransparentProxyProvider: ObservingProxyProvider, NEAppProxyUDPFlowHandling {
   private static let pruneInterval = 256
   private static let tunnelRemoteAddress = "127.0.0.1"
 
@@ -26,7 +21,7 @@ final class TransparentProxyProvider: ObservingProxyProvider {
   private var recordsSincePrune = 0
 
   override func startObserving(completionHandler: @escaping @Sendable (Error?) -> Void) {
-    let rule = NENetworkRule(
+    let tcpRule = NENetworkRule(
       remoteNetworkEndpoint: nil,
       remotePrefix: 0,
       localNetworkEndpoint: nil,
@@ -36,7 +31,7 @@ final class TransparentProxyProvider: ObservingProxyProvider {
     )
     let settings = NETransparentProxyNetworkSettings(
       tunnelRemoteAddress: Self.tunnelRemoteAddress)
-    settings.includedNetworkRules = [rule]
+    settings.includedNetworkRules = [tcpRule] + FlowObservation.httpsRules()
     pruneStore()
     setTunnelNetworkSettings(settings) { error in
       if let error {
@@ -50,29 +45,34 @@ final class TransparentProxyProvider: ObservingProxyProvider {
   }
 
   override func handleNewFlow(_ flow: NEAppProxyFlow) -> Bool {
-    let signingIdentifier = flow.metaData.sourceAppSigningIdentifier
-    guard Self.safariSigningIdentifiers.contains(signingIdentifier) else {
-      return false
+    if let tcpFlow = flow as? NEAppProxyTCPFlow {
+      record(flow, endpoint: tcpFlow.remoteFlowEndpoint)
     }
-    guard let tcpFlow = flow as? NEAppProxyTCPFlow, let hostname = flow.remoteHostname else {
-      return false
-    }
-    guard let address = tcpFlow.remoteFlowEndpoint.ipAddress else {
-      Log.proxy.debug("flow has no IP endpoint host=\(hostname, privacy: .public)")
-      return false
-    }
-    record(hostname: hostname, address: address, source: signingIdentifier)
     return false
   }
 
-  private func record(hostname: String, address: String, source: String) {
-    guard let store else {
+  func handleNewUDPFlow(
+    _ flow: NEAppProxyUDPFlow, initialRemoteFlowEndpoint remoteEndpoint: NWEndpoint
+  ) -> Bool {
+    record(flow, endpoint: remoteEndpoint)
+    return false
+  }
+
+  private func record(_ flow: NEAppProxyFlow, endpoint: NWEndpoint) {
+    guard let store,
+      let observation = FlowObservation(
+        source: flow.metaData.sourceAppSigningIdentifier,
+        hostname: flow.remoteHostname,
+        endpoint: endpoint
+      )
+    else {
       return
     }
     do {
-      try store.record(hostname: hostname, address: address, at: Date())
+      try store.record(hostname: observation.hostname, address: observation.address, at: Date())
+      let transport = flow is NEAppProxyUDPFlow ? "UDP" : "TCP"
       Log.proxy.debug(
-        "observed source=\(source, privacy: .public) host=\(hostname, privacy: .public)")
+        "observed \(transport, privacy: .public) host=\(observation.hostname, privacy: .public)")
     } catch {
       Log.proxy.error(
         "recording flow failed: \(error.localizedDescription, privacy: .public)")

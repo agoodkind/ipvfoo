@@ -104,6 +104,8 @@ let project = Project(
       infoPlist: .default,
       sources: [
         "Tests/**",
+        "Proxy/FlowObservation.swift",
+        "Shared/NWEndpoint+IPAddress.swift",
         "Shared/FlowStore.swift",
         "Shared/Log.swift",
       ]

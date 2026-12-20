@@ -7,6 +7,8 @@
 //
 
 import Foundation
+import Network
+import NetworkExtension
 import Testing
 
 // MARK: - FlowStoreTests
@@ -16,6 +18,25 @@ struct FlowStoreTests {
   private let store = FlowStore(
     directory: FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true))
+
+  @Test
+  func initialUDPEndpoint() throws {
+    let rules = FlowObservation.httpsRules()
+    #expect(rules.count == 2)
+    for rule in rules {
+      #expect(rule.matchProtocol == .UDP)
+      guard case .hostPort(_, .https) = rule.matchRemoteHostOrNetworkEndpoint else {
+        Issue.record("Only HTTPS datagrams should match the observer.")
+        return
+      }
+    }
+    let endpoint = NWEndpoint.hostPort(host: "2001:db8::1", port: .https)
+    let record = try #require(
+      FlowObservation(source: "com.apple.Safari", hostname: "example.com", endpoint: endpoint))
+    #expect(record.hostname == "example.com")
+    #expect(record.address == "2001:db8::1")
+    #expect(FlowObservation(source: "other", hostname: "example.com", endpoint: endpoint) == nil)
+  }
 
   @Test
   func latestRecordWins() throws {
