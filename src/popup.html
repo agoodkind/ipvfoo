@@ -87,44 +87,44 @@ img {
 body.safari {
   color-scheme: light dark;
 }
-body.safari .safari-scroll-wrapper {
-  max-height: 600px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-body.safari .safari-scroll-wrapper .border {
-  display: block;
+body.safari .border {
   float: none;
+  display: flow-root;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
 }
-@media (max-width: 540px) {
-  .mobile-safari table,
-  .mobile-safari tbody {
-    display: block;
-    height: auto;
-    background: none;
-    border: 0;
-  }
-  .mobile-safari tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    height: auto;
-    padding: 8px;
-    gap: 4px;
-    border: 0;
-    border-bottom: 1px solid #808080;
-  }
-  .mobile-safari td {
-    border: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .mobile-safari .addrTd {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .mobile-safari .cacheTd {
-    font: 13px system-ui;
-  }
+body.safari:not(.mobile-safari) .border {
+  display: grid;
+  align-content: safe center;
+  min-height: 50px;
+  max-height: 600px;
+}
+body.mobile-safari .border,
+body.mobile-safari table {
+  width: 100%;
+}
+.mobile-safari td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mobile-safari .domainTd {
+  font-size: 14px;
+  padding-left: 27px;
+}
+.mobile-safari .addrTd {
+  font-size: 12px;
+}
+.mobile-safari .httpImg {
+  margin-left: -23px;
+}
+.mobile-safari .cacheTd {
+  font: 12px system-ui;
+  overflow-wrap: normal;
+}
+.mobile-safari .cacheTd img {
+  margin-right: 3px;
 }
 
 .snippedTextInvisible {
