@@ -306,7 +306,8 @@ function makeHttpImg(flags) {
           "gray_h1.png",
           "HTTP/1.x (with TLS) is the max version seen.");
     }
-  } else if (flags & (DFLAG_H1 | DFLAG_H2 | DFLAG_H3)) {
+  }
+  if (flags & (DFLAG_TLS | DFLAG_H1 | DFLAG_H2 | DFLAG_H3)) {
     return makeImg(
         "gray_lock.png",
         "All connections use TLS.");

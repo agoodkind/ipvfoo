@@ -54,7 +54,7 @@ test("Safari reports the address and clears the highlight when a request finishe
   });
   const request = {
     tabId: 1, requestId: "42", type: "main_frame",
-    url: "https://example.com/", statusLine: "HTTP/1.1 200 OK",
+    url: "https://example.com/", statusLine: "OK",
   };
   await webRequest.onBeforeRequest.fire(request);
   const response = webRequest.onResponseStarted.fire(request);
@@ -69,4 +69,18 @@ test("Safari reports the address and clears the highlight when a request finishe
   timers.get(500)();
   await Promise.resolve();
   assert.equal(updates.at(-1)[3] & connected, 0);
+
+  const popup = createContext({
+    chrome, navigator: context.navigator, URL,
+    window: {location: {hash: "#1"}, matchMedia: () => ({addEventListener() {}})},
+    document: {createElement: () => ({})},
+  });
+  for (const script of ["iputil.js", "common.js", "popup.js"]) {
+    runInContext(read(script), popup, {filename: script});
+  }
+  assert.equal(popup.makeHttpImg(updates[0][3]).src, "gray_lock.png");
+  runInContext("gSawHttpGt1 = true", popup);
+  assert.equal(popup.makeHttpImg(context.httpFlags(true, "")).src, "gray_lock.png");
+  assert.equal(popup.makeHttpImg(context.httpFlags(true, "HTTP/2 200")).src, "gray_h2.png");
+  assert.equal(popup.makeHttpImg(context.httpFlags(false, "OK")).src, "gray_unlock.png");
 });

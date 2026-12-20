@@ -6,6 +6,7 @@
 //  Copyright © 2026, all rights reserved.
 //
 
+import Combine
 import Foundation
 import NetworkExtension
 import Observation
@@ -21,12 +22,35 @@ final class ProxyController {
 
   private(set) var status: NEVPNStatus = .invalid
   private(set) var lastError: String?
+  @ObservationIgnored private var observedManager: NETransparentProxyManager?
+  @ObservationIgnored private var statusObserver: AnyCancellable?
+
+  private func observe(_ manager: NETransparentProxyManager?) {
+    statusObserver = nil
+    observedManager = manager
+    guard let connection = manager?.connection else {
+      status = .invalid
+      return
+    }
+    let changes = NotificationCenter.default.publisher(
+      for: .NEVPNStatusDidChange, object: connection)
+    statusObserver = changes.sink { [weak self] _ in
+      Task { @MainActor in
+        self?.updateStatus()
+      }
+    }
+    updateStatus()
+  }
+
+  private func updateStatus() {
+    status = observedManager?.connection.status ?? .invalid
+    Log.app.info("proxy status=\(self.status.rawValue, privacy: .public)")
+  }
 
   func refresh() async {
     do {
       let manager = try await Self.loadManager()
-      status = manager?.connection.status ?? .invalid
-      Log.app.info("proxy status=\(self.status.rawValue, privacy: .public)")
+      observe(manager)
     } catch {
       let reason = error.localizedDescription
       lastError = reason
@@ -45,10 +69,11 @@ final class ProxyController {
       manager.isEnabled = true
       try await manager.saveToPreferences()
       try await manager.loadFromPreferences()
+      observe(manager)
       try manager.connection.startVPNTunnel()
-      status = manager.connection.status
+      updateStatus()
       lastError = nil
-      Log.app.info("proxy enabled")
+      Log.app.info("requested proxy start")
     } catch {
       let reason = error.localizedDescription
       lastError = reason

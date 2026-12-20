@@ -31,6 +31,7 @@ const DFLAG_H3 = 0x800;      // HTTP/3.x with TLS
 const DFLAG_CONNECTED = 0x1000;
 const DFLAG_WEBSOCKET = 0x2000;
 const DFLAG_NOTWORKER = 0x4000;  // from a tab, not a service worker
+const DFLAG_TLS = 0x8000;  // TLS with an unknown HTTP version
 
 // Address flags refer to a specific connection, and are used to prioritize
 // which address is shown to the user.  The lowest numerical value wins.
