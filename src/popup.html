@@ -96,6 +96,36 @@ body.safari .safari-scroll-wrapper .border {
   display: block;
   float: none;
 }
+@media (max-width: 540px) {
+  .mobile-safari table,
+  .mobile-safari tbody {
+    display: block;
+    height: auto;
+    background: none;
+    border: 0;
+  }
+  .mobile-safari tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: auto;
+    padding: 8px;
+    gap: 4px;
+    border: 0;
+    border-bottom: 1px solid #808080;
+  }
+  .mobile-safari td {
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .mobile-safari .addrTd {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .mobile-safari .cacheTd {
+    font: 13px system-ui;
+  }
+}
 
 .snippedTextInvisible {
   /* When JS removes this style, the snipped text becomes visible. */

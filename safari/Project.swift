@@ -10,6 +10,14 @@ import ProjectDescription
 
 let bundleIdPrefix = "io.goodkind.ipvfoo-safari"
 let deploymentTargets = DeploymentTargets.macOS("15.0")
+let mobileTargets = DeploymentTargets.iOS("18.4")
+let extensionPlist = InfoPlist.extendingDefault(with: [
+  "CFBundleDisplayName": "IPvFoo",
+  "NSExtension": [
+    "NSExtensionPointIdentifier": "com.apple.Safari.web-extension",
+    "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).SafariWebExtensionHandler",
+  ],
+])
 let webExtensionResources: ResourceFileElements = [
   "../src/*.js",
   "../src/*.html",
@@ -64,16 +72,34 @@ let project = Project(
       product: .appExtension,
       bundleId: "\(bundleIdPrefix).Extension",
       deploymentTargets: deploymentTargets,
-      infoPlist: .extendingDefault(with: [
-        "CFBundleDisplayName": "IPvFoo",
-        "NSExtension": [
-          "NSExtensionPointIdentifier": "com.apple.Safari.web-extension",
-          "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).SafariWebExtensionHandler",
-        ],
-      ]),
+      infoPlist: extensionPlist,
       sources: ["Extension/**", "Shared/**"],
       resources: webExtensionResources,
       entitlements: .file(path: "Entitlements/Extension.entitlements"),
+      scripts: [installSafariManifest]
+    ),
+    .target(
+      name: "IPvFooMobile",
+      destinations: [.iPhone, .iPad],
+      product: .app,
+      bundleId: bundleIdPrefix,
+      deploymentTargets: mobileTargets,
+      infoPlist: .extendingDefault(with: [
+        "CFBundleDisplayName": "IPvFoo",
+        "UILaunchScreen": [:],
+      ]),
+      sources: ["Mobile/**"],
+      dependencies: [.target(name: "IPvFooMobileExtension")]
+    ),
+    .target(
+      name: "IPvFooMobileExtension",
+      destinations: [.iPhone, .iPad],
+      product: .appExtension,
+      bundleId: "\(bundleIdPrefix).Extension",
+      deploymentTargets: mobileTargets,
+      infoPlist: extensionPlist,
+      sources: ["Extension/**", "Shared/Log.swift", "Shared/NWEndpoint+IPAddress.swift"],
+      resources: webExtensionResources,
       scripts: [installSafariManifest]
     ),
     .target(
@@ -113,11 +139,17 @@ let project = Project(
   ],
   schemes: [
     .scheme(
+      name: "IPvFooMobile",
+      shared: true,
+      buildAction: .buildAction(targets: [.target("IPvFooMobile")]),
+      runAction: .runAction(configuration: "Debug")
+    ),
+    .scheme(
       name: "IPvFoo",
       shared: true,
       buildAction: .buildAction(targets: [.target("IPvFoo")]),
       testAction: .targets([.testableTarget(target: .target("IPvFooTests"))]),
       runAction: .runAction(configuration: "Debug")
-    )
+    ),
   ]
 )

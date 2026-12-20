@@ -43,6 +43,7 @@ window.onload = async function() {
     document.body.appendChild(wrapper);
   }
   if (IS_MOBILE) {
+    if (IS_SAFARI) document.body.classList.add("mobile-safari");
     document.getElementById("mobile_footer").style.display = "flex";
 
     document.addEventListener("selectionchange", redrawLookupBubble);
@@ -231,6 +232,7 @@ function shake() {
 
 // On mobile, zoom in so the table fills the viewport.
 function zoomHack() {
+  if (IS_SAFARI) return;
   // This value is actually a bit smaller than we want,
   // but apparently a too-narrow viewport results in a best-fit zoom.
   const tableWidth = document.querySelector('table').offsetWidth;

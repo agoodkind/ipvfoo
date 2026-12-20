@@ -25,7 +25,7 @@ SWIFT_APP_PRODUCTS_DIR  := Products
 # Lint scope
 ################################################################################
 
-SWIFT_SOURCE_DIRS        := App Extension Proxy Shared Tests
+SWIFT_SOURCE_DIRS        := App Extension Mobile Proxy Shared Tests
 SWIFT_FORMAT_TARGETS     := $(SWIFT_SOURCE_DIRS) Project.swift Tuist.swift
 SWIFTLINT_TARGETS        := $(SWIFT_FORMAT_TARGETS)
 SWIFTCHECK_EXTRA_TARGETS := $(SWIFT_FORMAT_TARGETS)

@@ -7,6 +7,25 @@ function event() {
   return {addListener(listener) { this.fire = listener; }};
 }
 
+test("Mobile Safari keeps the device viewport when updating the address table", () => {
+  const viewport = {setAttribute: assert.fail};
+  const storage = {get: async () => ({}), onChanged: event()};
+  const popup = createContext({
+    chrome: {
+      runtime: {getManifest: () => ({background: {}})},
+      storage: {local: storage, sync: storage},
+    },
+    navigator: {userAgent: "Version/18.4 Mobile/15E148 Safari/604.1"},
+    window: {location: {hash: "#1"}, matchMedia: () => ({addEventListener() {}})},
+    document: {querySelector: selector => selector === "table" ? {offsetWidth: 600} : viewport},
+  });
+  for (const script of ["iputil.js", "common.js", "popup.js"]) {
+    const source = new URL("../src/" + script, import.meta.url);
+    runInContext(readFileSync(source, "utf8"), popup, {filename: script});
+  }
+  popup.zoomHack();
+});
+
 test("Safari reports the address and clears the highlight when a request finishes during lookup", async () => {
   const source = new URL("../src/", import.meta.url);
   const read = path => readFileSync(new URL(path, source), "utf8");

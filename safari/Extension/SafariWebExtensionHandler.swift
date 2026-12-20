@@ -32,16 +32,18 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
   static func observedAddress(
     domain: String, completion: @escaping @Sendable (String?, String) -> Void
   ) {
-    do {
-      if let address = try FlowStore.shared()?.address(for: domain, now: Date()) {
-        Log.extensionHandler.debug("proxy address host=\(domain, privacy: .public)")
-        completion(address, "observer")
-        return
+    #if os(macOS)
+      do {
+        if let address = try FlowStore.shared()?.address(for: domain, now: Date()) {
+          Log.extensionHandler.debug("proxy address host=\(domain, privacy: .public)")
+          completion(address, "observer")
+          return
+        }
+      } catch {
+        Log.extensionHandler.error(
+          "reading flow record failed: \(error.localizedDescription, privacy: .public)")
       }
-    } catch {
-      Log.extensionHandler.error(
-        "reading flow record failed: \(error.localizedDescription, privacy: .public)")
-    }
+    #endif
     DNSResolver.resolve(domain: domain, queue: queue) { address in
       completion(address, "dns")
     }
