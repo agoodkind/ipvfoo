@@ -4,6 +4,8 @@
 
 APP_NAME := IPvFoo
 
+-include Config/local.xcconfig
+
 SWIFT_MK_MODULES          := swift-build.mk swift-app.mk
 SWIFT_XCODE_GENERATOR     := tuist
 SWIFT_XCODE_WORKSPACE     := $(APP_NAME).xcworkspace
