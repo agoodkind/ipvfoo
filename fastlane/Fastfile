@@ -1,0 +1,30 @@
+APP_STORE_PROFILES = {
+  "io.goodkind.ipvfoo-safari" => "Managed AppStore IPvFoo",
+  "io.goodkind.ipvfoo-safari.Extension" => "Managed AppStore IPvFooExtension",
+  "io.goodkind.ipvfoo-safari.Proxy" => "Managed AppStore IPvFooProxy",
+}.freeze
+
+platform :ios do
+  desc "Install Mac App Store profiles for the Safari app and its extensions."
+  lane :ci_provision do
+    connect_token = app_store_connect_api_key(
+      key_id: ENV.fetch("APPLE_NOTARY_KEY_ID"),
+      issuer_id: ENV.fetch("APPLE_NOTARY_ISSUER_ID"),
+      key_content: ENV.fetch("APPLE_NOTARY_KEY_BASE64"),
+      is_key_content_base64: true,
+      in_house: false,
+    )
+
+    APP_STORE_PROFILES.each do |identifier, name|
+      get_provisioning_profile(
+        api_key: connect_token,
+        app_identifier: identifier,
+        platform: "macos",
+        provisioning_name: name,
+        ignore_profiles_with_different_name: true,
+        fail_on_name_taken: true,
+        output_path: "build/fastlane-profiles",
+      )
+    end
+  end
+end

@@ -27,7 +27,10 @@ let webExtensionResources: ResourceFileElements = [
 let installSafariManifest = TargetScript.post(
   path: "Scripts/install-safari-manifest.sh",
   name: "Install Safari manifest",
-  inputPaths: ["$(SRCROOT)/../src/manifest/safari-manifest.json"],
+  inputPaths: [
+    "$(SRCROOT)/../src/manifest/safari-manifest.json",
+    "$(SRCROOT)/Scripts/install-safari-manifest.sh",
+  ],
   outputPaths: ["$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/manifest.json"]
 )
 
@@ -42,6 +45,16 @@ let projectSettings = Settings.settings(
   ],
   defaultSettings: .recommended
 )
+
+func signingSettings(_ target: String) -> SettingsDictionary {
+  guard Environment.distributionSigning.getBoolean(default: false) else { return [:] }
+  return [
+    "CODE_SIGN_STYLE": "Manual",
+    "CODE_SIGN_IDENTITY": "Apple Distribution",
+    "DEVELOPMENT_TEAM": "H3BMXM4W7H",
+    "PROVISIONING_PROFILE_SPECIFIER": .string("Managed AppStore \(target)"),
+  ]
+}
 
 let project = Project(
   name: "IPvFoo",
@@ -64,7 +77,8 @@ let project = Project(
       dependencies: [
         .target(name: "IPvFooExtension"),
         .target(name: "IPvFooProxy"),
-      ]
+      ],
+      settings: .settings(base: signingSettings("IPvFoo"))
     ),
     .target(
       name: "IPvFooExtension",
@@ -76,7 +90,8 @@ let project = Project(
       sources: ["Extension/**", "Shared/**"],
       resources: webExtensionResources,
       entitlements: .file(path: "Entitlements/Extension.entitlements"),
-      scripts: [installSafariManifest]
+      scripts: [installSafariManifest],
+      settings: .settings(base: signingSettings("IPvFooExtension"))
     ),
     .target(
       name: "IPvFooMobile",
@@ -117,9 +132,10 @@ let project = Project(
       ]),
       sources: ["Proxy/**", "Shared/**"],
       entitlements: .file(path: "Entitlements/Proxy.entitlements"),
-      settings: .settings(base: [
-        "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Proxy/ProxyBridge.h"
-      ])
+      settings: .settings(
+        base: signingSettings("IPvFooProxy").merging([
+          "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Proxy/ProxyBridge.h"
+        ]) { _, value in value })
     ),
     .target(
       name: "IPvFooTests",
@@ -138,6 +154,12 @@ let project = Project(
     ),
   ],
   schemes: [
+    .scheme(
+      name: "IPvFooTests",
+      shared: true,
+      buildAction: .buildAction(targets: [.target("IPvFooTests")]),
+      testAction: .targets([.testableTarget(target: .target("IPvFooTests"))])
+    ),
     .scheme(
       name: "IPvFooMobile",
       shared: true,
