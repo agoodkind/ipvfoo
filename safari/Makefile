@@ -1,6 +1,4 @@
 APP_NAME := IPvFoo
-SWIFT_MK_RELEASE_TAG := 26.12.29-pre.202612290005+4612d52
-SWIFT_MK_BASE_URL := https://raw.githubusercontent.com/agoodkind/swift-makefile/agoodkind/engine-in-binary
 SWIFT_XCODE_GENERATOR := tuist
 SWIFT_XCODE_WORKSPACE := $(APP_NAME).xcworkspace
 SWIFT_XCODE_SCHEME := $(APP_NAME)
