@@ -19,6 +19,8 @@ limitations under the License.
 // Requires <script src="iputil.js">
 
 const IS_MOBILE = /\bMobile\b/.test(navigator.userAgent);
+const IS_SAFARI = /\bSafari\//.test(navigator.userAgent) &&
+    !/\b(Chrome|Chromium|Edg|Firefox)\//.test(navigator.userAgent);
 
 // Domain flags are bitwise-OR'd across all connections to a domain.
 const DFLAG_MASK = 0xFF00;
@@ -29,10 +31,12 @@ const DFLAG_H3 = 0x800;      // HTTP/3.x with TLS
 const DFLAG_CONNECTED = 0x1000;
 const DFLAG_WEBSOCKET = 0x2000;
 const DFLAG_NOTWORKER = 0x4000;  // from a tab, not a service worker
+const DFLAG_TLS = 0x8000;  // TLS with an unknown HTTP version
 
 // Address flags refer to a specific connection, and are used to prioritize
 // which address is shown to the user.  The lowest numerical value wins.
 const AFLAG_MASK = 0xFF;
+const AFLAG_DNS = 0x8;  // Prefer an observed address over a DNS estimate.
 const AFLAG_PREFETCH = 0x4;
 const AFLAG_WORKER = 0x2;
 const AFLAG_CACHE = 0x1;

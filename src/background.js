@@ -105,14 +105,15 @@ function parseUrl(url) {
 
 function httpFlags(tls, statusLine) {
   if (!tls) return DFLAG_NO_TLS;
-  const m = statusLine.match(/^HTTP\/(\d+)/);
+  const m = statusLine?.match(/^HTTP\/(\d+)/);
   if (m) {
     const v = parseInt(m[1], 10);
     if (v == 1) return DFLAG_H1;
     if (v == 2) return DFLAG_H2;
     if (v == 3) return DFLAG_H3;
   }
-  return 0;  // show "?" if unknown.
+  // Safari can report just the reason phrase for a secure response.
+  return IS_SAFARI ? DFLAG_TLS : 0;
 }
 
 function updateNAT64(domain, addr) {
@@ -590,6 +591,8 @@ const tabMap = new SaveableMap(TabInfo, "tab/")
 // requestId -> RequestInfo
 const requestMap = new SaveableMap(RequestInfo, "req/");
 
+const nativeLookups = newMap();
+
 // Firefox-only domain->ip cache, to help work around
 // https://bugzilla.mozilla.org/show_bug.cgi?id=1395020
 const IP_CACHE_LIMIT = 1024;
@@ -1048,6 +1051,16 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
   if (!requestInfo) {
     return;
   }
+  let addr = details.ip;
+  let dnsEstimate = false;
+  if (!addr && IS_SAFARI) {
+    const lookup = observedAddress(parseUrl(details.url).domain);
+    nativeLookups[details.requestId] = lookup;
+    const result = await lookup;
+    addr = result?.address;
+    dnsEstimate = !!addr && result.source === "dns";
+    delete nativeLookups[details.requestId];
+  }
   const tabInfos = [];
   for (const [tabId, tabBorn] of Object.entries(requestInfo.tabIdToBorn)) {
     const tabInfo = tabMap[tabId];
@@ -1064,7 +1077,6 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
     return;
   }
 
-  let addr = details.ip;
   let fromCache = details.fromCache;
 
   if (!fromCache) {
@@ -1103,6 +1115,7 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
 
   // Address flags
   const aflags =
+      (dnsEstimate ? AFLAG_DNS : 0) |
       (requestInfo.prefetch ? AFLAG_PREFETCH : 0) |
       (details.tabId <= 0 ? AFLAG_WORKER : 0) |
       (fromCache ? AFLAG_CACHE : 0);
@@ -1117,6 +1130,10 @@ chrome.webRequest.onResponseStarted.addListener(wrap(async (details) => {
 
 const forgetRequest = wrap(async (details) => {
   await storageReady;
+  const pendingLookup = nativeLookups[details.requestId];
+  if (pendingLookup) {
+    await pendingLookup;
+  }
   const requestInfo = requestMap.remove(details.requestId);
   if (!requestInfo?.domain) {
     return;

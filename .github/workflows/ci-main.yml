@@ -1,0 +1,36 @@
+name: CI (main)
+
+on:
+  push:
+    branches:
+      - agoodkind/safari-app
+  workflow_dispatch:
+
+concurrency:
+  group: ci-main-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+  statuses: write
+  id-token: write
+
+jobs:
+  swift:
+    name: Swift
+    uses: agoodkind/swift-makefile/.github/workflows/_ci.yml@main
+    with:
+      force-hosted: true
+      cache-write: "true"
+      release-dry-run: false
+      wait-for-downstack: false
+      brew-packages: ccache openssl@3
+      import-signing-cert: true
+      signing-identity-name: ${{ vars.APPLE_DISTRIBUTION_IDENTITY }}
+      apple-team-id: ${{ vars.APPLE_TEAM_ID }}
+      setup-target: ci-provision
+      project-directory: "safari"
+      make-args: "-C safari TUIST_DISTRIBUTION_SIGNING=1 CODE_SIGN_STYLE=Manual"
+      dist-dir: "safari/dist"
+    secrets: inherit

@@ -33,7 +33,11 @@ window.onload = async function() {
   table = document.getElementById("addr_table");
   table.onmousedown = handleMouseDown;
 
+  if (IS_SAFARI) {
+    document.body.classList.add("safari");
+  }
   if (IS_MOBILE) {
+    if (IS_SAFARI) document.body.classList.add("mobile-safari");
     document.getElementById("mobile_footer").style.display = "flex";
 
     document.addEventListener("selectionchange", redrawLookupBubble);
@@ -222,6 +226,7 @@ function shake() {
 
 // On mobile, zoom in so the table fills the viewport.
 function zoomHack() {
+  if (IS_SAFARI) return;
   // This value is actually a bit smaller than we want,
   // but apparently a too-narrow viewport results in a best-fit zoom.
   const tableWidth = document.querySelector('table').offsetWidth;
@@ -236,7 +241,7 @@ function zoomHack() {
 // Workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=1395025
 let redrawn = false;
 function scrollbarHack() {
-  if (IS_CHROMIUM) {
+  if (IS_CHROMIUM || IS_SAFARI) {
     return;  // nothing to do on Chrome.
   }
   setTimeout(() => {
@@ -297,7 +302,8 @@ function makeHttpImg(flags) {
           "gray_h1.png",
           "HTTP/1.x (with TLS) is the max version seen.");
     }
-  } else if (flags & (DFLAG_H1 | DFLAG_H2 | DFLAG_H3)) {
+  }
+  if (flags & (DFLAG_TLS | DFLAG_H1 | DFLAG_H2 | DFLAG_H3)) {
     return makeImg(
         "gray_lock.png",
         "All connections use TLS.");
@@ -389,6 +395,11 @@ function makeRow(isFirst, tuple) {
     cacheTd.style.paddingLeft = '6pt';
   } else {
     cacheTd.style.paddingLeft = '0';
+  }
+
+  if (flags & AFLAG_DNS) {
+    cacheTd.style.paddingLeft = '6pt';
+    cacheTd.appendChild(document.createTextNode("DNS estimate"));
   }
 
   tr._domain = domain;

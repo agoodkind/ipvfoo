@@ -84,6 +84,48 @@ img {
   float: left;
   padding: 6px;
 }
+body.safari {
+  color-scheme: light dark;
+}
+body.safari .border {
+  float: none;
+  display: flow-root;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+}
+body.safari:not(.mobile-safari) .border {
+  display: grid;
+  align-content: safe center;
+  min-height: 50px;
+  max-height: 600px;
+}
+body.mobile-safari .border,
+body.mobile-safari table {
+  width: 100%;
+}
+.mobile-safari td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mobile-safari .domainTd {
+  font-size: 14px;
+  padding-left: 27px;
+}
+.mobile-safari .addrTd {
+  font-size: 12px;
+}
+.mobile-safari .httpImg {
+  margin-left: -23px;
+}
+.mobile-safari .cacheTd {
+  font: 12px system-ui;
+  overflow-wrap: normal;
+}
+.mobile-safari .cacheTd img {
+  margin-right: 3px;
+}
 
 .snippedTextInvisible {
   /* When JS removes this style, the snipped text becomes visible. */
