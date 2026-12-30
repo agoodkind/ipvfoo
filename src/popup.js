@@ -1,20 +1,46 @@
+/*
+Copyright (C) 2011  Paul Marks  http://www.pmarks.net/
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
 import {
   addEventListenersForFirefoxLinks,
-  buildIcon,
-  FLAG_CONNECTED,
-  FLAG_NOSSL,
-  FLAG_NOTWORKER,
-  FLAG_SSL,
-  FLAG_UNCACHED,
-  FLAG_WEBSOCKET,
+  AFLAG_CACHE,
+  AFLAG_PREFETCH,
+  AFLAG_WORKER,
+  DFLAG_CONNECTED,
+  DFLAG_H1,
+  DFLAG_H2,
+  DFLAG_H3,
+  DFLAG_NO_TLS,
+  DFLAG_WEBSOCKET,
+  iconPath,
   IS_MOBILE,
+  isFirefox,
   isSafari,
+  lookupMenuTitle,
   optionsReady,
+  REGULAR_COLOR,
   removeChildren,
-  setColorIsDarkMode,
-  spriteImgReady
+  selectionToLookupUrl,
+  setColorIsDarkMode
 } from "./lib/common.js";
-import graySchrodingersLockUrl from "./assets/gray_schrodingers_lock.png";
+import grayH1Url from "./assets/gray_h1.png";
+import grayH2Url from "./assets/gray_h2.png";
+import grayH3Url from "./assets/gray_h3.png";
+import grayQuestionUrl from "./assets/gray_question.png";
+import prefetchUrl from "./assets/prefetch.png";
 import grayLockUrl from "./assets/gray_lock.png";
 import grayUnlockUrl from "./assets/gray_unlock.png";
 import websocketUrl from "./assets/websocket.png";
@@ -28,14 +54,10 @@ const ALL_URLS = '<all_urls>'
 // Snip domains longer than this, to avoid horizontal scrolling.
 const LONG_DOMAIN = 50;
 
-const tabId = window.location.hash.substring(1);
-if (!Number.isFinite(Number(tabId))) {
-  throw new Error("Bad tabId");
-}
+const tabId = window.location.hash.substr(1);
 
 let table = null;
-let lastPattern = "";
-let lastColor = "";  // regular/incognito color scheme
+let gSawHttpGt1 = false;
 let port = null;
 
 window.onload = async function() {
@@ -44,11 +66,27 @@ window.onload = async function() {
   // Set table background image from inlined PNG
   table.style.backgroundImage = `url("${tableBgUrl}")`;
   addEventListenersForFirefoxLinks(document.body);
-  await beg();
   if (IS_MOBILE) {
     document.getElementById("mobile_footer").style.display = "flex";
+
+    document.addEventListener("selectionchange", redrawLookupBubble);
+    const resizeObserver = new ResizeObserver(redrawLookupBubble);
+    resizeObserver.observe(table);
   }
-  connectToExtension();
+  if (/^[0-9]+$/.test(tabId)) {
+    await beg();
+    connectToExtension();
+  } else if (tabId) {
+    throw new Error(`Bad tabId: ${tabId}`);
+  } else {
+    console.log("No tabId, using test table")
+    const TEST_TUPLES = [
+      ["ipv6.example.com", "2001:db8::f00", "6", DFLAG_H1],
+      ["ipv4.example.com", "192.0.2.9", "4", DFLAG_NO_TLS],
+      ["cached.example.com", "2001:db8::f00", "6", DFLAG_H3 | AFLAG_CACHE],
+    ];
+    pushAll(TEST_TUPLES, "646", REGULAR_COLOR, 0, true);
+  }
 };
 
 // Monitor for dark mode updates.
@@ -81,6 +119,35 @@ async function beg() {
   });
 }
 
+function redrawLookupBubble() {
+  const bubble = document.getElementById("lookup_bubble");
+  const sel = window.getSelection();
+  const text = sel.toString();
+  const menuTitle = lookupMenuTitle(text);
+  const href = selectionToLookupUrl(text)?.href;
+
+  if (!(menuTitle && href)) {
+    bubble.style.display = "none";
+    return;
+  }
+
+  const link = document.getElementById("lookup_link");
+  link.textContent = menuTitle;
+  link.href = href;
+
+  const selRect = sel.getRangeAt(0).getBoundingClientRect();
+  const tableRect = table.getBoundingClientRect();
+
+  bubble.style.display = "block";
+  bubble.style.top = `${selRect.bottom + window.scrollY + 5}px`;
+  bubble.style.setProperty('--bubble-left', `${selRect.left - 10}px`);
+  bubble.style.setProperty('--table-left', `${tableRect.left}px`);
+  bubble.style.setProperty('--table-width', `${tableRect.width}px`);
+
+  const bubbleRect = bubble.getBoundingClientRect();
+  bubble.style.setProperty('--bubble-width', `${bubbleRect.width}px`);
+}
+
 function connectToExtension() {
   if (port) {
     console.log("connectToExtension", "port already connected", port);
@@ -98,7 +165,7 @@ function connectToExtension() {
     }
     switch (msg.cmd) {
       case "pushAll":
-        return pushAll(msg.tuples, msg.pattern, msg.color, msg.spillCount);
+        return pushAll(msg.tuples, msg.pattern, msg.color, msg.spillCount, msg.sawHttpGt1);
       case "pushOne":
         return pushOne(msg.tuple);
       case "pushPattern":
@@ -120,7 +187,8 @@ function connectToExtension() {
 }
 
 // Clear the table, and fill it with new data.
-function pushAll(tuples, pattern, color, spillCount) {
+function pushAll(tuples, pattern, color, spillCount, sawHttpGt1) {
+  gSawHttpGt1 = sawHttpGt1;
   removeChildren(table);
   for (let i = 0; i < tuples.length; i++) {
     table.appendChild(makeRow(i == 0, tuples[i]));
@@ -156,7 +224,9 @@ function pushOne(tuple) {
   }
 }
 
-async function pushPattern(pattern, color) {
+let lastPattern = "";
+let lastColor = "";  // regular/incognito color scheme
+function pushPattern(pattern, color) {
   if (lastColor != color) {
     lastColor = color;
     setColorIsDarkMode(lastColor, darkMode);
@@ -169,12 +239,9 @@ async function pushPattern(pattern, color) {
   } else {
     return;
   }
-  await spriteImgReady;
   for (const color of ["darkfg", "lightfg"]) {
-    const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById(`pattern_icon_${color}`));
-    const ctx = canvas.getContext("2d");
-    const imageData = buildIcon(pattern, 32, color);
-    ctx.putImageData(imageData, 0, 0);
+    const img = document.getElementById(`pattern_icon_${color}`);
+    img.src = iconPath(pattern, 32, color);
   }
 }
 
@@ -201,14 +268,21 @@ function shake() {
 
 // On mobile, zoom in so the table fills the viewport.
 function zoomHack() {
+  // This value is actually a bit smaller than we want,
+  // but apparently a too-narrow viewport results in a best-fit zoom.
   const tableWidth = document.querySelector('table').offsetWidth;
   document.querySelector('meta[name="viewport"]').setAttribute('content', `width=${tableWidth}`);
+
+  // Leave room to the right for the text selection handle,
+  // to prevent jittery zooming if the user selects an IP address.
+  // 8% of the table width seems reasonable.
+  table.style.setProperty('--cache-min-width', `${tableWidth * 0.08}px`);
 }
 
 // Workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=1395025
 let redrawn = false;
 function scrollbarHack() {
-  if (typeof browser == "undefined") {
+  if (!isFirefox) {
     return;  // nothing to do on Chrome.
   }
   setTimeout(() => {
@@ -247,22 +321,49 @@ function makeImg(src, title) {
   return img;
 }
 
-function makeSslImg(flags) {
-  switch (flags & (FLAG_SSL | FLAG_NOSSL)) {
-    case FLAG_SSL | FLAG_NOSSL:
-      return makeImg(
-          graySchrodingersLockUrl,
-          "Mixture of HTTPS and non-HTTPS connections.");
-    case FLAG_SSL:
-      return makeImg(
-          grayLockUrl,
-          "Connection uses HTTPS.\n" +
-          "Warning: IPvFoo does not verify the integrity of encryption.");
-    default:
-      return makeImg(
-          grayUnlockUrl,
-          "Connection does not use HTTPS.");
+function makeHttpImg(flags) {
+  if (flags & DFLAG_NO_TLS) {
+    return makeImg(
+        grayUnlockUrl,
+        "Some connections do not use TLS.");
   }
+  if (gSawHttpGt1) {
+    if (flags & DFLAG_H3) {
+      return makeImg(
+          grayH3Url,
+          "HTTP/3 (with TLS) is the max version seen.");
+    }
+    if (flags & DFLAG_H2) {
+      return makeImg(
+          grayH2Url,
+          "HTTP/2 (with TLS) is the max version seen.");
+    }
+    if (flags & DFLAG_H1) {
+      return makeImg(
+          grayH1Url,
+          "HTTP/1.x (with TLS) is the max version seen.");
+    }
+  } else if (flags & (DFLAG_H1 | DFLAG_H2 | DFLAG_H3)) {
+    return makeImg(
+        grayLockUrl,
+        "All connections use TLS.");
+  }
+  return makeImg(
+      grayQuestionUrl,
+      "Failed to parse HTTP status.");
+}
+
+function makeSelectMe(...children) {
+  const span = document.createElement("span");
+  span.className = "selectMe";
+  for (const child of children) {
+    if (child instanceof Node) {
+      span.appendChild(child);
+    } else {
+      span.appendChild(document.createTextNode(child));
+    }
+  }
+  return span;
 }
 
 function makeRow(isFirst, tuple) {
@@ -276,18 +377,15 @@ function makeRow(isFirst, tuple) {
     tr.className = "mainRow";
   }
 
-  // Build the SSL icon for the "zeroth" pseudo-column.
-  const sslImg = makeSslImg(flags);
-  sslImg.className = "sslImg";
+  // Build the HTTP icon for the "zeroth" pseudo-column.
+  const httpImg = makeHttpImg(flags);
+  httpImg.className = "httpImg";
 
   // Build the "Domain" column.
   const domainTd = document.createElement("td");
-  domainTd.appendChild(sslImg);
-  if (domain.length > LONG_DOMAIN) {
-    domainTd.appendChild(makeSnippedText(domain, Math.floor(LONG_DOMAIN / 2)));
-  } else {
-    domainTd.appendChild(document.createTextNode(domain));
-  }
+  domainTd.appendChild(httpImg);
+  domainTd.appendChild(makeSelectMe(
+      domain.length > LONG_DOMAIN ? makeSnippedText(domain, Math.floor(LONG_DOMAIN / 2)) : domain));
   domainTd.className = "domainTd";
   domainTd.onclick = handleClick;
   domainTd.oncontextmenu = handleContextMenu;
@@ -299,9 +397,15 @@ function makeRow(isFirst, tuple) {
     case "4": addrClass = " ip4"; break;
     case "6": addrClass = " ip6"; break;
   }
-  const connectedClass = (flags & FLAG_CONNECTED) ? " highlight" : "";
+  const connectedClass = (flags & DFLAG_CONNECTED) ? " highlight" : "";
   addrTd.className = `addrTd${addrClass}${connectedClass}`;
-  addrTd.appendChild(document.createTextNode(addr));
+  const match = addr.match(/^(.*:)(\d+[.]\d+[.]\d+[.]\d+)$/);
+  if (match) {
+    addrTd.appendChild(makeSelectMe(match[1], makeSelectMe(match[2])));
+  } else {
+    addrTd.appendChild(makeSelectMe(addr));
+  }
+
   addrTd.onclick = handleClick;
   addrTd.oncontextmenu = handleContextMenu;
 
@@ -313,15 +417,19 @@ function makeRow(isFirst, tuple) {
   // the Cached icon because I'm too lazy to align multiple columns properly.
   const cacheTd = document.createElement("td");
   cacheTd.className = `cacheTd${connectedClass}`;
-  if (flags & FLAG_WEBSOCKET) {
+  if (flags & DFLAG_WEBSOCKET) {
     cacheTd.appendChild(
         makeImg(websocketUrl, "WebSocket handshake; connection may still be active."));
     cacheTd.style.paddingLeft = '6pt';
-  } else if (!(flags & FLAG_NOTWORKER)) {
+  } else if (flags & AFLAG_PREFETCH) {
+    cacheTd.appendChild(
+        makeImg(prefetchUrl, "Prefetched request; may be proxied."));
+    cacheTd.style.paddingLeft = '6pt';
+  } else if (flags & AFLAG_WORKER) {
     cacheTd.appendChild(
         makeImg(serviceworkerUrl, "Service Worker request; possibly from a different tab."));
     cacheTd.style.paddingLeft = '6pt';
-  } else if (!(flags & FLAG_UNCACHED)) {
+  } else if (flags & AFLAG_CACHE) {
     cacheTd.appendChild(
         makeImg(cachedArrowUrl, "Data from cached requests only."));
     cacheTd.style.paddingLeft = '6pt';
@@ -402,6 +510,11 @@ function handleMouseDown(e) {
   }
 }
 
+function sameRange(r1, r2) {
+  return (r1.compareBoundaryPoints(Range.START_TO_START, r2) == 0 &&
+          r1.compareBoundaryPoints(Range.END_TO_END, r2) == 0);
+}
+
 function isSpuriousSelection(sel, newTimeStamp) {
   if (newTimeStamp - oldTimeStamp > 10) {
     return false;
@@ -410,10 +523,7 @@ function isSpuriousSelection(sel, newTimeStamp) {
     return true;
   }
   for (let i = 0; i < sel.rangeCount; i++) {
-    const r1 = sel.getRangeAt(i);
-    const r2 = oldRanges[i];
-    if (r1.compareBoundaryPoints(Range.START_TO_START, r2) != 0 ||
-        r1.compareBoundaryPoints(Range.END_TO_END, r2) != 0) {
+    if (!sameRange(sel.getRangeAt(i), oldRanges[i])) {
       return true;
     }
   }
@@ -425,23 +535,42 @@ function handleContextMenu(e) {
   if (isSpuriousSelection(sel, e.timeStamp)) {
     sel.removeAllRanges();
   }
-  selectWholeAddress(this, sel);
+  selectAddress(this, e.target, sel);
   return sel;
 }
 
-function handleClick() {
-  selectWholeAddress(this, window.getSelection());
+// Find the innermost "selectMe" that the user clicked on directly,
+// otherwise find the outermost "selectMe" in the cell.
+// This will either select a NAT64 IPv4 suffix, or the entire address.
+function findSelectMe(node, target) {
+  const range = document.createRange();
+  range.selectNodeContents(
+      target?.closest(".selectMe") || node.querySelector(".selectMe"));
+  return range;
+}
+
+function handleClick(e) {
+  const sel = window.getSelection();
+
+  // If the user clicked an already-selected address, deselect it.
+  // Don't check timeStamp because it depends how long they held the button.
+  if (e.detail == 1 && oldRanges.length == 1) {
+    if (sameRange(findSelectMe(this, e.target), oldRanges[0])) {
+      sel.removeAllRanges();
+      return;
+    }
+  }
+
+  selectAddress(this, e.target, sel);
 }
 
 // If the user hasn't manually selected part of the address, then select
 // the whole thing, to make copying easier.
-function selectWholeAddress(node, sel) {
+function selectAddress(node, target, sel) {
   if (sel.isCollapsed || !sel.containsNode(node, true)) {
-    const range = document.createRange();
-    range.selectNodeContents(node);
     sel.removeAllRanges();
-    sel.addRange(range);
+    sel.addRange(findSelectMe(node, target));
   }
 }
 
-chrome.runtime.sendMessage({tabId, cmd: "popupLoaded"});
+if (isSafari && tabId) chrome.runtime.sendMessage({tabId, cmd: "popupLoaded"});

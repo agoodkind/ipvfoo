@@ -1,6 +1,6 @@
 **IPvFoo** is a Chrome/Firefox extension that adds an icon to indicate whether the current page was fetched using IPv4 or IPv6. When you click the icon, a pop-up appears, listing the IP address for each domain that served the page elements.
 
-Everything is captured privately using the webRequest API, without creating any additional network traffic.
+Chrome and Firefox report server addresses through `webRequest` without extra network requests.
 
 ## Screenshots
 ![Screenshot](/misc/screenshot_webstore_1_640x400.png?raw=true)
@@ -21,13 +21,20 @@ https://addons.mozilla.org/addon/ipvfoo/
 <picture><img src="https://badgen.net/amo/users/ipvfoo"></picture>
 <picture><img src="https://badgen.net/amo/rating/ipvfoo"></picture>
 
+To use IPvFoo with Firefox's default search engine, uncheck **Settings > Search > Show search terms in the address bar on results pages**
+
 ## Add to Edge
 https://microsoftedge.microsoft.com/addons/detail/ipvfoo/dphnkggpaicipkljebciobedeiaiofod  
+
+<picture><img src="https://badgen.net/edge-addons/v/dphnkggpaicipkljebciobedeiaiofod"></picture>
+<picture><img src="https://badgen.net/edge-addons/users/dphnkggpaicipkljebciobedeiaiofod"></picture>
+<picture><img src="https://badgen.net/edge-addons/rating/dphnkggpaicipkljebciobedeiaiofod"></picture>
+
 *(You can also run the Chrome version on Edge, as they are identical.)*
 
 ## Safari?
 
-IPvFoo cannot be [ported to Safari](https://github.com/pmarks-net/ipvfoo/issues/39) because the `webRequest` API does not report IP addresses.  In theory, a Safari extension could do its own DNS lookups over HTTPS, but such behavior is beyond the scope of IPvFoo.
+When [Safari omits the server address](https://github.com/pmarks-net/ipvfoo/issues/39), this fork asks its native app to connect to the domain on TCP port 443. That extra connection can use a different address than Safari chose.
 
 ## Running IPvFoo unpacked from git
 
