@@ -64,11 +64,11 @@ prepare:
 
 firefox: prepare build-firefox-pnpm
 	rm -f ${BUILDDIR}${NAME}-${VERSION_F}.xpi
-	zip -9j ${BUILDDIR}${NAME}-${VERSION_F}.xpi -j ${DISTDIR}/firefox/*
+	cd ${DISTDIR}firefox && zip -9r "$(abspath ${BUILDDIR}${NAME}-${VERSION_F}.xpi)" .
 
 chrome: prepare build-chrome-pnpm
 	rm -f ${BUILDDIR}${NAME}-${VERSION_C}.zip
-	zip -9j ${BUILDDIR}${NAME}-${VERSION_C}.zip -j ${DISTDIR}/chrome/*
+	cd ${DISTDIR}chrome && zip -9r "$(abspath ${BUILDDIR}${NAME}-${VERSION_C}.zip)" .
 
 safari: safari-ios safari-macos
 	@echo "Building Safari extension..."
@@ -152,6 +152,7 @@ safari-clean:
 	rm -rf safari/Shared\ \(Extension\)/Resources/*.html
 	rm -rf safari/Shared\ \(Extension\)/Resources/manifest.json
 	rm -rf safari/Shared\ \(Extension\)/Resources/assets/
+	rm -rf safari/Shared\ \(Extension\)/Resources/generated_icons/
 
 clean: safari-clean
 	rm -rf ${BUILDDIR}

@@ -1,36 +1,43 @@
 import {
   addPackedNAT64,
-  buildIcon,
+  AFLAG_CACHE,
+  AFLAG_MASK,
+  AFLAG_PREFETCH,
+  AFLAG_WORKER,
   clearMap,
-  DNS_CHARS,
-  FLAG_CONNECTED,
-  FLAG_NOSSL,
-  FLAG_NOTWORKER,
-  FLAG_SSL,
-  FLAG_UNCACHED,
-  FLAG_WEBSOCKET,
+  CUSTOM_PROVIDER_DOMAIN,
+  CUSTOM_PROVIDER_IP,
+  DFLAG_CONNECTED,
+  DFLAG_H1,
+  DFLAG_H2,
+  DFLAG_H3,
+  DFLAG_MASK,
+  DFLAG_NO_TLS,
+  DFLAG_WEBSOCKET,
+  iconPath,
   INCOGNITO_COLOR,
-  IP4_CHARS,
-  IP6_CHARS,
   IPV4_ONLY_DOMAINS,
+  IS_MOBILE,
+  isFirefox,
+  isSafari,
+  LOOKUP_PROVIDER,
+  lookupMenuTitle,
   NAT64_KEY,
   newMap,
   options,
   optionsReady,
-  REGULAR_COLOR,
-  setColorIsDarkMode,
-  spriteImg,
-  spriteImgReady,
-  watchOptions,
-  sleep,
-  IS_MOBILE,
   reformatForNAT64,
-  isFirefox,
-  isSafari
+  REGULAR_COLOR,
+  SAW_HTTP_GT_1,
+  sawHttpGt1,
+  selectionToLookupUrl,
+  setColorIsDarkMode,
+  sleep,
+  watchOptions
 } from "./lib/common.js";
 
 import { lookupDomainNative } from "./lib/safari.js";
-import { parseIP } from "lib/iputil.js";
+import { parseIP } from "./lib/iputil.js";
 
 /*
 Copyright (C) 2011  Paul Marks  http://www.pmarks.net/
@@ -91,7 +98,7 @@ if (isSafari) {
   VERBOSE3: console.log("Safari detected");
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.cmd == "relay" || msg.cmd == "popupLoaded") {
-      VERBOSE3: console.log("relay", ...msg);
+      VERBOSE3: console.log("relay", msg);
     }
   });
 }
@@ -142,7 +149,7 @@ function wrap(f) {
 
 function parseUrl(url) {
   let domain = null;
-  let ssl = false;
+  let tls = false;
   let ws = false;
 
   const u = new URL(url);
@@ -154,17 +161,29 @@ function parseUrl(url) {
     domain = u.hostname || "";
     switch (u.protocol) {
       case "https:":
-        ssl = true;
+        tls = true;
         break;
       case "wss:":
-        ssl = true;
-      // fallthrough
+        tls = true;
+        // fallthrough
       case "ws:":
         ws = true;
         break;
     }
   }
-  return { domain: domain, ssl: ssl, ws: ws, origin: u.origin };
+  return { domain: domain, tls: tls, ws: ws, origin: u.origin };
+}
+
+function httpFlags(tls, statusLine) {
+  if (!tls) return DFLAG_NO_TLS;
+  const m = statusLine?.match(/^HTTP\/(\d+)/);
+  if (m) {
+    const v = parseInt(m[1], 10);
+    if (v == 1) return DFLAG_H1;
+    if (v == 2) return DFLAG_H2;
+    if (v == 3) return DFLAG_H3;
+  }
+  return 0;  // show "?" if unknown.
 }
 
 function updateNAT64(domain, addr) {
@@ -183,26 +202,8 @@ function updateNAT64(domain, addr) {
     return;
   }
   // If this is a new prefix, the watchOptions callback will handle it.
-  addPackedNAT64(packed.slice(0, 96 / 4));
+  addPackedNAT64(packed.slice(0, 96/4));
 }
-
-// Magic object that calls action and/or pageAction. We want an icon in the
-// address bar when possible (e.g. desktop Firefox) but have a fallback option
-// when browsers forget to implement pageAction (e.g. Firefox 142 for Android).
-const actions = /** @type {chrome.action & chrome.pageAction} */ (new Proxy({}, {
-  get(target, prop) {
-    const apis = [chrome.action, chrome.pageAction].filter(Boolean);
-    return (...args) => {
-      for (const api of apis) {
-        if (typeof api[prop] === 'function') {
-          api[prop](...args);
-        } else if (prop != 'show') {  // action.show() shouldn't exist.
-          throw new Error(`actions.${String(prop)} is not a function`);
-        }
-      }
-    };
-  }
-}));
 
 class SaveableEntry {
   #prefix;
@@ -345,7 +346,6 @@ class TabInfo extends SaveableEntry {
   constructor(prefix, tabId) {
     super(prefix, tabId);
 
-    if (!spriteImg.ready) throw "must await spriteImgReady!";
     if (!options.ready) throw "must await optionsReady!";
 
     if (tabMap[tabId]) throw "Duplicate entry in tabMap";
@@ -425,13 +425,7 @@ class TabInfo extends SaveableEntry {
     this.save();
   }
 
-  /**
-   * @param {string} domain
-   * @param {string} addr
-   * @param {number} flags
-   */
-  addDomain(domain, addr, flags) {
-    VERBOSE2: console.log("addDomain", domain, addr, flags, this.domains);
+  addDomain(domain, dflags, addr, aflags) {
     let d = this.domains[domain];
     if (!d) {
       // Limit the number of domains per page, to avoid wasting RAM.
@@ -440,17 +434,21 @@ class TabInfo extends SaveableEntry {
         return;
       }
       d = this.domains[domain] =
-        new DomainInfo(this, domain, addr || "(lost)", flags);
+          new DomainInfo(this, domain, addr || "(lost)", dflags | aflags);
       d.countUp();
     } else {
       const oldAddr = d.addr;
       const oldFlags = d.flags;
-      // Don't allow a cached IP to overwrite an actually-connected IP.
-      if (addr && ((flags & FLAG_UNCACHED) || !(oldFlags & FLAG_UNCACHED))) {
+
+      // Domain flags just accumulate.
+      d.flags |= dflags;
+
+      // The numerical value of aflags determines which address to keep
+      // (uncached replaces cached, etc.)
+      if (addr && aflags <= (d.flags & AFLAG_MASK)) {
         d.addr = addr;
+        d.flags = (d.flags & DFLAG_MASK) | aflags;
       }
-      // Merge in the previous flags.
-      d.flags |= flags;
       d.countUp();
       // Don't update if nothing has changed.
       if (d.addr == oldAddr && d.flags == oldFlags) {
@@ -489,9 +487,13 @@ class TabInfo extends SaveableEntry {
     if (has4) pattern += "4";
     if (has6) pattern += "6";
 
+    // Firefox might drop support for pageAction someday, but until then
+    // let's keep the icon in the address bar.
+    const action = chrome.pageAction || chrome.action;
+
     // Don't waste time rewriting the same tooltip.
     if (this.lastTooltip != tooltip) {
-      actions.setTitle({
+      action.setTitle({
         "tabId": this.id(),
         "title": tooltip,
       });
@@ -501,28 +503,33 @@ class TabInfo extends SaveableEntry {
 
     // Don't waste time redrawing the same icon.
     if (this.lastPattern != pattern) {
-      const color = options[this.color];
-      actions.setIcon({
+      // Briefly defaults to "" on first boot.
+      const color = options[this.color] || "darkfg";
+      action.setIcon({
         "tabId": this.id(),
-        "imageData": {
-          "16": buildIcon(pattern, 16, color),
-          "32": buildIcon(pattern, 32, color),
+        "path": {
+          "16": iconPath(pattern, 16, color),
+          "32": iconPath(pattern, 32, color),
         },
       });
       // Send icon to the popup window.
       popups.pushPattern(this.id(), pattern, this.color);
-      actions.setPopup({
+      action.setPopup({
         "tabId": this.id(),
         "popup": `popup.html#${this.id()}`,
       });
-      actions.show(this.id());
+      if (action.show) {
+        action.show(this.id());  // Firefox only
+      }
       this.lastPattern = pattern;
       this.save();
     }
   }
 
   pushAll() {
-    popups.pushAll(this.id(), this.getTuples(), this.lastPattern, this.color, this.spillCount);
+    popups.pushAll(
+        this.id(), this.getTuples(), this.lastPattern, this.color,
+        this.spillCount, options[SAW_HTTP_GT_1]);
   }
 
   pushOne(domain) {
@@ -533,7 +540,7 @@ class TabInfo extends SaveableEntry {
   getTuples() {
     const mainDomain = this.mainDomain || "(no domain)";
     const domains = Object.keys(this.domains).sort();
-    const mainTuple = [mainDomain, "(no address)", "?", FLAG_UNCACHED | FLAG_NOTWORKER];
+    const mainTuple = [mainDomain, "(no address)", "?", 0];
     const tuples = [mainTuple];
     for (const domain of domains) {
       const d = this.domains[domain];
@@ -579,9 +586,9 @@ class DomainInfo {
     this.flags = flags;
   }
 
-  // count and FLAG_CONNECTED will be computed from requestMap.
+  // count and DFLAG_CONNECTED will be computed from requestMap.
   toJSON() {
-    return [this.addr, this.flags & ~FLAG_CONNECTED];
+    return [this.addr, this.flags & ~DFLAG_CONNECTED];
   }
 
   static fromJSON(tabInfo, domain, json) {
@@ -599,7 +606,7 @@ class DomainInfo {
   }
 
   async countUp() {
-    this.flags |= FLAG_CONNECTED;
+    this.flags |= DFLAG_CONNECTED;
     if (++this.count == 1 && !this.inhibitZero) {
       // Keep the address highlighted for at least 500ms.
       this.inhibitZero = true;
@@ -617,7 +624,7 @@ class DomainInfo {
 
   #checkZero() {
     if (this.count == 0 && !this.inhibitZero) {
-      this.flags &= ~FLAG_CONNECTED;
+      this.flags &= ~DFLAG_CONNECTED;
       this.tabInfo.pushOne(this.domain);
     }
   }
@@ -629,8 +636,7 @@ class RequestInfo extends SaveableEntry {
   tabIdToBorn = newMap();
    
   domain = null;
-  
-  // Set to true when onCompleted/onErrorOccurred fires, so we can countDown later
+  prefetch = false;
   completed = false;
 
   afterLoad() {
@@ -643,7 +649,7 @@ class RequestInfo extends SaveableEntry {
       if (!this.domain) {
         continue;  // still waiting for onResponseStarted
       }
-      tabInfo.addDomain(this.domain, null, 0);
+      tabInfo.addDomain(this.domain, 0, null, 0);
     }
     if (Object.keys(this.tabIdToBorn).length == 0) {
       requestMap.remove(this.id());
@@ -720,38 +726,23 @@ function lookupOriginMap(origin) {
   return originMap[origin] || new Set();
 }
 
-async function detectDarkMode() {
-  VERBOSE2: console.log("detectdarkmode");
-  await optionsReady;
-  VERBOSE2: console.log("optionsReady");
-  const query = window.matchMedia("(prefers-color-scheme: dark)");
-  VERBOSE2: console.log("query", query);
-  setColorIsDarkMode(REGULAR_COLOR, query.matches);
-  VERBOSE2: console.log("setColorIsDarkMode", query.matches);
-  query.addEventListener("change", (event) => {
-    VERBOSE2: console.log("change", event);
-    setColorIsDarkMode(REGULAR_COLOR, event.matches);
-  });
-}
-
 // Dark mode detection. This can eventually be replaced by
 // https://github.com/w3c/webextensions/issues/229
-if (typeof window !== 'undefined' && window.matchMedia) {
-  // Firefox can detect dark mode from the background page.
-  detectDarkMode();
-} else {
-  // Chrome needs an offscreen document to detect dark mode.
-  chrome.runtime.onMessage.addListener((message) => {
-    VERBOSE2: console.log("onMessage", message);
-    if (message.hasOwnProperty("darkModeOffscreen")) {
-      VERBOSE2: console.log("onMessage", message);
-      VERBOSE2: console.log("setColorIsDarkMode", message.darkModeOffscreen);
-      setColorIsDarkMode(REGULAR_COLOR, message.darkModeOffscreen);
-    }
-  });
+(async () => {
+  // Only do dark mode detection on first boot.
+  // We will still get updates from the popup windows when visible.
+  await optionsReady;
+  if (options[REGULAR_COLOR]) {
+    return;
+  }
 
-  (async () => {
-    await optionsReady;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    // Firefox can detect dark mode from the background page.
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    setColorIsDarkMode(REGULAR_COLOR, query.matches);
+  } else {
+    // Chrome needs an offscreen document to detect dark mode.
+    // See the onMessage handler below.
     try {
       await chrome.offscreen.createDocument({
         url: "detectdarkmode.html",
@@ -761,20 +752,60 @@ if (typeof window !== 'undefined' && window.matchMedia) {
     } catch {
       VERBOSE1: console.log("detectdarkmode failed!");
     }
-    // The offscreen document can't provide darkMode updates, so kill it now.
-    // We will still get updates from the popup windows when visible.
     try {
       await chrome.offscreen.closeDocument();
     } catch {
       // ignore
     }
-  })();
+  }
+})();
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message.hasOwnProperty("darkModeOffscreen")) {
+    setColorIsDarkMode(REGULAR_COLOR, message.darkModeOffscreen);
+  }
+  if (message.hasOwnProperty("setStorageSyncDebounce")) {
+    storageSyncDebouncer.set(message.setStorageSyncDebounce);
+  }
+});
+
+// This class prevents writing to storage.sync more than once per second,
+// so the user can type in a text field without spamming the network.
+// It runs in background.js to avoid data loss if the user closes the
+// options window within 1 second of typing.
+class StorageSyncDebouncer {
+  latest = {};
+  pending = {};
+  writePromise = null;
+  set(items) {
+    for (let [key, value] of Object.entries(items)) {
+      if (this.latest[key] !== value) {
+        this.latest[key] = value;
+        this.pending[key] = value;
+      }
+    }
+    if (!this.writePromise && Object.keys(this.pending).length > 0) {
+      this.writePromise = this._writeWithDelay();
+    }
+  }
+  async _writeWithDelay() {
+    while (Object.keys(this.pending).length > 0) {
+      const toWrite = this.pending;
+      this.pending = {};
+      //console.log("writing", toWrite);
+      await Promise.all([
+        chrome.storage.sync.set(toWrite),
+        new Promise(resolve => setTimeout(resolve, 1000))
+      ]);
+    }
+    this.writePromise = null;
+  }
 }
+const storageSyncDebouncer = new StorageSyncDebouncer();
 
 // Must "await storageReady;" before reading maps.
 // You can force initStorage() from the console for debugging purposes.
 const initStorage = async () => {
-  await spriteImgReady;
   await optionsReady;
 
   // These are be no-ops unless initStorage() is called manually.
@@ -864,27 +895,8 @@ class Popups {
     delete this.ports[tabId]
   }
 
-  pushAll(tabId, tuples, pattern, color, spillCount) {
-    VERBOSE4: console.log(
-      'pushAll',
-      'tabId',
-      tabId,
-      'tuples',
-      tuples,
-      'pattern',
-      pattern,
-      'color',
-      color,
-      'spillCount',
-      spillCount
-    )
-    this.sendMessage(tabId, {
-      cmd: 'pushAll',
-      tuples: tuples,
-      pattern: pattern,
-      color: color,
-      spillCount: spillCount,
-    })
+  pushAll(tabId, tuples, pattern, color, spillCount, sawHttpGt1) {
+    this.sendMessage(tabId, {cmd: "pushAll", tuples, pattern, color, spillCount, sawHttpGt1});
   }
 
   /**
@@ -1109,20 +1121,29 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
 // -- webRequest --
 
-// @ts-ignore
-chrome.webRequest.onBeforeRequest.addListener(async (details) => {
+// Experimentally, a main_frame request with a documentId refers to a prefetch
+// (possibly using https://developer.chrome.com/blog/private-prefetch-proxy)
+// rather than a top-level navigation to a new URL.
+function isProperMainFrame(details) {
+  return (details.type == "main_frame" || details.type == "outermost_frame") &&
+      !details.documentId;
+}
+
+chrome.webRequest.onBeforeRequest.addListener(wrap(async (details) => {
   VERBOSE3: console.log("wR.oBR", details?.tabId, details?.url, details);
   await storageReady;
   const tabId = details.tabId;
   const tabInfos = [];
+  let prefetch = false;
   if (tabId > 0) {
-    if (await isMainTabUrl(details)) {
+    if (isSafari ? await isMainTabUrl(details) : isProperMainFrame(details)) {
       const parsed = parseUrl(details.url);
       tabMap.remove(tabId);
       const tabInfo = tabMap.lookupOrNew(tabId);
       tabInfo.setInitialDomain(details.requestId, parsed.domain, parsed.origin);
       tabInfos.push(tabInfo);
     } else {
+      prefetch = (details.type == "main_frame" || details.type == "outermost_frame");
       const tabInfo = tabMap[tabId];
       if (tabInfo) {
         tabInfos.push(tabInfo);
@@ -1154,8 +1175,9 @@ chrome.webRequest.onBeforeRequest.addListener(async (details) => {
     requestInfo.tabIdToBorn[tabInfo.id()] = tabInfo.born;
   }
   requestInfo.domain = null;
-  // Don't save here - will be saved in onResponseStarted when domain is set
-}, FILTER_ALL_URLS);
+  requestInfo.prefetch = prefetch;
+  if (!isSafari) requestInfo.save();
+}), FILTER_ALL_URLS);
 
 // In the event of a redirect, the mainOrigin may change
 // (from http: to https:) between the onBeforeRequest and onCommitted events,
@@ -1164,7 +1186,7 @@ chrome.webRequest.onBeforeRequest.addListener(async (details) => {
 // As of 2022, this can be tested by visiting http://maps.google.com/
 chrome.webRequest.onBeforeRedirect.addListener(async (details) => {
   await storageReady;
-  if (!(await isMainTabUrl(details))) {
+  if (!(isSafari ? await isMainTabUrl(details) : isProperMainFrame(details))) {
     return;
   }
   const requestInfo = requestMap[details.requestId];
@@ -1235,13 +1257,7 @@ chrome.webRequest.onResponseStarted.addListener(
   let addr = details.ip;
   let fromCache = details.fromCache;
 
-  // If no IP address is available and we have a domain
-  // try asking the Swift app for the IP address
-  // This will use system resolvers, maintaing privacy 
-  // and respecting local DNS settings.
-  // in Safari, IP is never returned in details
-  // likely due to Apple's stance on privacy
-  // https://github.com/pmarks-net/ipvfoo/issues/39
+  // Safari can omit the address. Ask the native app which address it connects to.
   if (!addr && isSafari) {
     addr = await lookupDomainNative(parsed.domain);
     VERBOSE3: console.log(
@@ -1280,22 +1296,27 @@ chrome.webRequest.onResponseStarted.addListener(
 
   addr = reformatForNAT64(addr) || "(no address)";
 
-  let flags = parsed.ssl ? FLAG_SSL : FLAG_NOSSL;
-  if (parsed.ws) {
-    flags |= FLAG_WEBSOCKET;
+  // Domain flags
+  const dflags =
+      httpFlags(parsed.tls, details.statusLine) |
+      (parsed.ws ? DFLAG_WEBSOCKET : 0);
+
+  if (dflags & (DFLAG_H2 | DFLAG_H3)) {
+    sawHttpGt1();
   }
-  if (!fromCache) {
-    flags |= FLAG_UNCACHED;
-  }
-  if (details.tabId > 0) {
-    flags |= FLAG_NOTWORKER;
-  }
+
+  // Address flags
+  const aflags =
+      (requestInfo.prefetch ? AFLAG_PREFETCH : 0) |
+      (details.tabId <= 0 ? AFLAG_WORKER : 0) |
+      (fromCache ? AFLAG_CACHE : 0);
+
   if (requestInfo.domain) throw `Duplicate onResponseStarted: ${parsed.domain}`;
   requestInfo.domain = parsed.domain;
   requestInfo.save();
   VERBOSE2: console.log("tabInfos", tabInfos);
   for (const tabInfo of tabInfos) {
-    tabInfo.addDomain(parsed.domain, addr, flags);
+    tabInfo.addDomain(parsed.domain, dflags, addr, aflags);
   }
   
   // If request was already marked as completed (onCompleted fired during DNS lookup),
@@ -1319,15 +1340,15 @@ async function forgetRequest(details) {
     return;
   }
   
-  if (!requestInfo.domain) {
+  if (isSafari && !requestInfo.domain) {
     // Request hasn't set domain yet (onResponseStarted may still be running)
     // Mark it as completed so onResponseStarted can clean up
     requestInfo.completed = true;
     return;
   }
   
-  // Now safe to remove since we have the domain
   requestMap.remove(details.requestId);
+  if (!requestInfo.domain) return;
   for (const [tabId, tabBorn] of Object.entries(requestInfo.tabIdToBorn)) {
     const tabInfo = tabMap[tabId];
     if (tabInfo?.born == tabBorn) {
@@ -1340,33 +1361,16 @@ chrome.webRequest.onErrorOccurred.addListener(forgetRequest, FILTER_ALL_URLS);
 
 // -- contextMenus --
 
-// When the user right-clicks an IP address in the popup window, add a menu
-// item to look up the address on bgp.he.net.  I don't like picking favorites,
-// so I'm open to making this a config option if someone recommends another
-// useful non-spammy service.
-//
-// Unless http://crbug.com/60758 gets resolved, the context menu's appearance
-// cannot vary based on content.
+// When the user right-clicks a domain or IP address in the popup window,
+// add a menu item that opens the requested lookup provider.
 const MENU_ID = "ipvfoo-lookup";
-
-chrome.contextMenus?.removeAll(() => {
-  chrome.contextMenus.create({
-    title: "Look up on bgp.he.net",
-    id: MENU_ID,
-    // Scope the menu to text selection in our popup windows.
-    contexts: ["selection"],
-    documentUrlPatterns: [chrome.runtime.getURL("popup.html")],
-  });
-});
 
 chrome.contextMenus?.onClicked.addListener((info, tab) => {
   if (info.menuItemId != MENU_ID) return;
   const text = info.selectionText;
-  if (IP4_CHARS.test(text) || IP6_CHARS.test(text)) {
-    // bgp.he.net doesn't support dotted IPv6 addresses.
-    chrome.tabs.create({ url: `https://bgp.he.net/ip/${reformatForNAT64(text, false)}` });
-  } else if (DNS_CHARS.test(text)) {
-    chrome.tabs.create({ url: `https://bgp.he.net/dns/${text}` });
+  const url = selectionToLookupUrl(text)?.href;
+  if (url) {
+    chrome.tabs.create({url});
   } else {
     // Malformed selection; shake the popup content.
     const tabId = /#(\d+)$/.exec(info.pageUrl);
@@ -1394,6 +1398,24 @@ watchOptions(async (optionsChanged) => {
     if (refreshPageAction) {
       tabInfo.refreshPageAction();
     }
+  }
+
+  if (optionsChanged.has(LOOKUP_PROVIDER) ||
+      optionsChanged.has(CUSTOM_PROVIDER_DOMAIN) ||
+      optionsChanged.has(CUSTOM_PROVIDER_IP)) {
+    chrome.contextMenus?.removeAll(() => {
+      // Show something sensible, even when domain/ip use different providers.
+      const title = lookupMenuTitle("example.com", "0.0.0.0");
+      if (title) {
+        chrome.contextMenus.create({
+          title: title,
+          id: MENU_ID,
+          // Scope the menu to text selection in our popup windows.
+          contexts: ["selection"],
+          documentUrlPatterns: [chrome.runtime.getURL("popup.html")],
+        });
+      }
+    });
   }
 });
 

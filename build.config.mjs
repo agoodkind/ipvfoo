@@ -26,6 +26,10 @@ export const entryPoints = [
     out: "background",
   },
   {
+    in: "src/options.js",
+    out: "options",
+  },
+  {
     in: "src/popup.js",
     out: "popup",
   },
@@ -36,7 +40,7 @@ export const entryPoints = [
 ]
 
 export const staticAssets = {
-  dirs: ["assets"],
+  dirs: ["assets", "generated_icons"],
   files: ["options.html", "popup.html", "detectdarkmode.html"],
 }
 

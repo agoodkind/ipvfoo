@@ -18,10 +18,16 @@ limitations under the License.
 
 import {
   addEventListenersForFirefoxLinks,
+  CUSTOM_PROVIDER_DOMAIN,
+  CUSTOM_PROVIDER_IP,
+  DEFAULT_SYNC_OPTIONS,
   formatIPv6,
   IPV4_ONLY_DOMAINS,
+  LOOKUP_PROVIDER,
+  LOOKUP_PROVIDERS,
   NAT64_KEY,
   options,
+  parseLookupUrl,
   removeChildren,
   revertNAT64,
   watchOptions
@@ -39,7 +45,91 @@ window.onload = async () => {
     ipv4pages.appendChild(li);
   }
 
+  // Generate radio buttons
+  function makeRadioButton(value, text) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "provider";
+    input.value = value;
+    label.appendChild(input);
+    label.appendChild(document.createTextNode(` ${text}`));
+    label.appendChild(document.createElement("br"));
+    return label;
+  }
+  const providers = document.getElementById("providers");
+  for (const provider in LOOKUP_PROVIDERS) {
+    providers.appendChild(makeRadioButton(provider, provider));
+  }
+  providers.appendChild(makeRadioButton("custom", "Custom..."));
+
+  const domainUrl = document.getElementById("domainUrl");
+  const ipUrl = document.getElementById("ipUrl");
+
+  function updateValidationAndWrite() {
+    for (const field of [domainUrl, ipUrl]) {
+      try {
+        parseLookupUrl(field.value);
+        field.classList.remove("invalid");
+      } catch {
+        field.classList.add("invalid");
+      }
+    }
+    chrome.runtime.sendMessage({setStorageSyncDebounce: {
+      [LOOKUP_PROVIDER]: document.querySelector("input[name='provider']:checked")?.value,
+      [CUSTOM_PROVIDER_DOMAIN]: customUrlForDomains,
+      [CUSTOM_PROVIDER_IP]: customUrlForIPs,
+    }});
+  }
+
+  for (const radio of document.querySelectorAll("input[name='provider']")) {
+    radio.addEventListener("change", () => {
+      if (radio.value == "custom") {
+        domainUrl.value = customUrlForDomains;
+        ipUrl.value = customUrlForIPs;
+      } else {
+        const template = LOOKUP_PROVIDERS[radio.value];
+        domainUrl.value = template.domain;
+        ipUrl.value = template.ip;
+      }
+      updateValidationAndWrite();
+    });
+  }
+
+  function handleFieldInput() {
+    // If the user edits a text field, switch to Custom.
+    customUrlForDomains = domainUrl.value;
+    customUrlForIPs = ipUrl.value;
+    document.querySelector("input[value='custom']").checked = true;
+    updateValidationAndWrite();
+  }
+  domainUrl.addEventListener("input", handleFieldInput);
+  ipUrl.addEventListener("input", handleFieldInput);
+
+  let customUrlForDomains = undefined;
+  let customUrlForIPs = undefined;
+
+  function applyOptionsToPage(o) {
+    customUrlForDomains = o[CUSTOM_PROVIDER_DOMAIN];
+    customUrlForIPs = o[CUSTOM_PROVIDER_IP];
+    const provider = o[LOOKUP_PROVIDER];
+    const radio = document.querySelector(`input[name='provider'][value='${provider}']`);
+    if (radio) {
+      radio.checked = true;
+      radio.dispatchEvent(new Event("change"));
+    } else {
+      console.error(`Missing radio button: ${provider}`);
+    }
+  }
+
+  let isFirst = true;
   watchOptions(function(optionsChanged) {
+    if (isFirst) {
+      // Ignore live options changes, to prevent feedback loops.
+      isFirst = false;
+      applyOptionsToPage(options);
+    }
+
     for (const option of optionsChanged) {
       if (option == NAT64_KEY) {
         const table = document.getElementById("nat64");
@@ -57,6 +147,8 @@ window.onload = async () => {
 
   document.getElementById("revert_btn").onclick = function() {
     revertNAT64();
+    chrome.runtime.sendMessage({setStorageSyncDebounce: DEFAULT_SYNC_OPTIONS});
+    applyOptionsToPage(DEFAULT_SYNC_OPTIONS);
   };
 
   document.getElementById("dismiss_btn").onclick = function() {

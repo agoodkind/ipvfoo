@@ -17,29 +17,32 @@ limitations under the License.
 "use strict";
 
 import {formatIPv6, parseIP} from "./iputil.js";
-import sprites16Url from "../assets/sprites16.png";
-import sprites32Url from "../assets/sprites32.png";
 
 export {formatIPv6};
 
 export const IS_MOBILE = /\bMobile\b/.test(navigator.userAgent);
 
-// Flags are bitwise-OR'd across all connections to a domain.
-export const FLAG_SSL = 0x1;
-export const FLAG_NOSSL = 0x2;
-export const FLAG_UNCACHED = 0x4;
-export const FLAG_CONNECTED = 0x8;
-export const FLAG_WEBSOCKET = 0x10;
-export const FLAG_NOTWORKER = 0x20;  // from a tab, not a service worker
+// Domain flags are bitwise-OR'd across all connections to a domain.
+export const DFLAG_MASK = 0xFF00;
+export const DFLAG_NO_TLS = 0x100;  // Unencrypted HTTP
+export const DFLAG_H1 = 0x200;      // HTTP/1.x with TLS
+export const DFLAG_H2 = 0x400;      // HTTP/2.x with TLS
+export const DFLAG_H3 = 0x800;      // HTTP/3.x with TLS
+export const DFLAG_CONNECTED = 0x1000;
+export const DFLAG_WEBSOCKET = 0x2000;
+export const DFLAG_NOTWORKER = 0x4000;  // from a tab, not a service worker
+
+// Address flags refer to a specific connection, and are used to prioritize
+// which address is shown to the user.  The lowest numerical value wins.
+export const AFLAG_MASK = 0xFF;
+export const AFLAG_PREFETCH = 0x4;
+export const AFLAG_WORKER = 0x2;
+export const AFLAG_CACHE = 0x1;
 
 export const IPV4_ONLY_DOMAINS = new Set(["ipv4.google.com", "ipv4.icanhazip.com", "ipv4.whatismyip.akamai.com"]);
 
-const isSafari = (typeof webkitURL !== 'undefined');
-// Once Chrome adds support for browser.* this needs to be updated
-// https://issues.chromium.org/issues/40556351
-const isFirefox = (typeof browser !== 'undefined' && !isSafari);
-
-export { isSafari, isFirefox };
+export const isSafari = process.env.TARGET === "safari";
+export const isFirefox = process.env.TARGET === "firefox";
 
 // Returns an Object with no default properties.
 export function newMap() {
@@ -63,124 +66,99 @@ export function removeChildren(n) {
   return n;
 }
 
-export const spriteImg = {ready: false};
-export const spriteImgReady = (async function() {
-  const spriteUrls = {
-    16: sprites16Url,
-    32: sprites32Url
-  };
-  
-  for (const size of [16, 32]) {
-    const url = spriteUrls[size];
-    try {
-      const response = await fetch(url);
-      const blob = await response.blob();
-      spriteImg[size] = await createImageBitmap(blob);
-    } catch (err) {
-      // Inlined PNGs should not fail, but handle gracefully
-      console.error(`failed to load sprite ${size}: ${err}`);
-      spriteImg[size] = redFailImg();
-    }
+export function iconPath(pattern, size, color) {
+  const filebase = `${color}${size}_${pattern.replaceAll('?', 'q')}`;
+  if (!/^(lightfg|darkfg)(16|32)_[46q](|4|6|46)$/.test(filebase)) {
+    throw new Error(`Unexpected icon format: ${filebase}`);
   }
-  spriteImg.ready = true;
-})();
-
-function redFailImg() {
-  const size = 100;
-  const c = new OffscreenCanvas(size, size);
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "darkred";
-  ctx.fillRect(0, 0, size, size);
-  return c;
-}
-
-// Get a <canvas> element of the given size.
-const _canvasElements = newMap();
-function _getCanvasContext(size) {
-  let c = _canvasElements[size];
-  if (!c) {
-    if (typeof document !== 'undefined') {
-      c = document.createElement("canvas");
-      c.width = c.height = size;
-    } else {
-      c = new OffscreenCanvas(size, size);
-    }
-    _canvasElements[size] = c;
-  }
-  return c.getContext("2d", {willReadFrequently: true});
-}
-
-// Images from spritesXX.png: [x, y, w, h]
-const spriteBig = {
-  "4": {16: [1, 1, 9, 14],
-        32: [1, 1, 21, 28]},
-  "6": {16: [11, 1, 9, 14],
-        32: [23, 1, 21, 28]},
-  "?": {16: [21, 1, 9, 14],
-        32: [45, 1, 21, 28]},
-};
-const spriteSmall = {
-  "4": {16: [31, 1, 6, 6],
-        32: [67, 1, 10, 10]},
-  "6": {16: [31, 8, 6, 6],
-        32: [67, 12, 10, 10]},
-};
-
-// Destination coordinates: [x, y]
-const targetBig = {
-  16: [0, 1],
-  32: [0, 2],
-};
-const targetSmall1 = {
-  16: [10, 1],
-  32: [22, 2],
-};
-const targetSmall2 = {
-  16: [10, 8],
-  32: [22, 14],
-};
-
-// pattern is 0..3 characters, each '4', '6', or '?'.
-// size is 16 or 32.
-// color is "lightfg" or "darkfg".
-export function buildIcon(pattern, size, color) {
-  if (!spriteImg.ready) throw "must await spriteImgReady!";
-  const ctx = _getCanvasContext(size);
-  ctx.clearRect(0, 0, size, size);
-  if (pattern.length >= 1) {
-    drawSprite(ctx, size, targetBig, spriteBig[pattern.charAt(0)]);
-  }
-  if (pattern.length >= 2) {
-    drawSprite(ctx, size, targetSmall1, spriteSmall[pattern.charAt(1)]);
-  }
-  if (pattern.length >= 3) {
-    drawSprite(ctx, size, targetSmall2, spriteSmall[pattern.charAt(2)]);
-  }
-  const imageData = ctx.getImageData(0, 0, size, size);
-  if (color == "lightfg") {
-    // Apply the light foreground color.
-    const px = imageData.data;
-    const floor = 128;
-    for (var i = 0; i < px.length; i += 4) {
-      px[i+0] += floor;
-      px[i+1] += floor;
-      px[i+2] += floor;
-    }
-  }
-  return imageData;
-}
-
-function drawSprite(ctx, size, targets, sources) {
-  const source = sources[size];
-  const target = targets[size];
-  // (image, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight)
-  ctx.drawImage(spriteImg[size],
-                source[0], source[1], source[2], source[3],
-                target[0], target[1], source[2], source[3]);
+  // Xcode copies individual images to the root of the extension bundle.
+  return isSafari ? `${filebase}.png` : `generated_icons/${filebase}.png`;
 }
 
 export const REGULAR_COLOR = "regularColorScheme";
 export const INCOGNITO_COLOR = "incognitoColorScheme";
+export const SAW_HTTP_GT_1 = "sawHttpGt1";
+
+export const LOOKUP_PROVIDER = "lookupProvider";
+const CUSTOM_PROVIDER = "customProvider:";
+export const CUSTOM_PROVIDER_DOMAIN = CUSTOM_PROVIDER + "domain";
+export const CUSTOM_PROVIDER_IP = CUSTOM_PROVIDER + "ip";
+
+// "$" is a placeholder for the user's selected domain or IP address.
+export const LOOKUP_PROVIDERS = {
+  "bgp.he.net": {
+    domain: "https://bgp.he.net/dns/$",
+    ip: "https://bgp.he.net/ip/$",
+  },
+  "info.addr.tools": {
+    domain: "https://info.addr.tools/$",
+    ip: "https://info.addr.tools/$",
+  },
+  "ipinfo.io": {
+    domain: "",
+    ip: "https://ipinfo.io/$",
+  },
+};
+
+export function parseLookupUrl(pattern, placeholder="") {
+  pattern = pattern?.trim();
+  if (!pattern) {
+    return null;
+  }
+  if (!/^https:[/][/][^/$]+[/].*[$]/.test(pattern)) {
+    throw new Error("malformed");
+  }
+  return new URL(pattern.replaceAll("$", placeholder));  // may throw
+}
+function maybeLookupUrl(pattern, placeholder="") {
+  try {
+    return parseLookupUrl(pattern, placeholder);
+  } catch {
+    return null;
+  }
+}
+
+// Distinguish IP address and domain name characters.
+// Note that IP6_CHARS must not match "beef.de"
+const IP4_CHARS = /^[0-9.]+$/;
+const IP6_CHARS = /^[0-9A-Fa-f]*:[0-9A-Fa-f:.]*$/;
+const DNS_CHARS = /^[0-9A-Za-z._-]+$/;
+
+export function selectionToLookupUrl(text) {
+  let selectionType = "";
+  // Remember that IP must be evaluated before DNS.
+  if (IP4_CHARS.test(text) || IP6_CHARS.test(text)) {
+    selectionType = "ip";
+    // bgp.he.net doesn't support dotted IPv6 addresses.
+    text = reformatForNAT64(text, false);
+  } else if (DNS_CHARS.test(text)) {
+    selectionType = "domain";
+  } else {
+    return null;
+  }
+  const provider = options[LOOKUP_PROVIDER];
+  const pattern = (provider == "custom") ?
+      options[`${CUSTOM_PROVIDER}${selectionType}`] :
+      LOOKUP_PROVIDERS[provider]?.[selectionType];
+  return maybeLookupUrl(pattern, text);
+}
+
+// Generate "Lookup on [provider]" string for whatever text is selected.
+// If unsure, caller should provide an example domain and IP address.
+export function lookupMenuTitle(...selectionTexts) {
+  let providerText = options[LOOKUP_PROVIDER];
+  if (providerText == "custom") {
+    const hostnames = selectionTexts
+        .map(text => selectionToLookupUrl(text)?.hostname)
+        .filter(Boolean);
+    providerText = [...new Set(hostnames)].join(" | ");
+  }
+  if (providerText) {
+    return `Lookup on ${providerText}`;
+  } else {
+    return "";
+  }
+}
 
 export const NAT64_KEY = "nat64/";
 const NAT64_VALIDATE = /^nat64\/[0-9a-f]{24}$/;
@@ -192,23 +170,35 @@ const NAT64_DEFAULTS = new Set([
 
 /** @type {((keys: string[]) => void) | null} */
 let _watchOptionsFunc = null;
+const DEFAULT_LOCAL_OPTIONS = {
+  [REGULAR_COLOR]: "",  // default replaced on first boot.
+  [INCOGNITO_COLOR]: "lightfg",
+  [SAW_HTTP_GT_1]: false,
+};
+export const DEFAULT_SYNC_OPTIONS = {
+  [LOOKUP_PROVIDER]: "bgp.he.net",
+  [CUSTOM_PROVIDER_DOMAIN]: "",
+  [CUSTOM_PROVIDER_IP]: "",
+};
 export const options = {
   ready: false,
-  [REGULAR_COLOR]: "darkfg",  // default immediately replaced
-  [INCOGNITO_COLOR]: "lightfg",
   [NAT64_KEY]: new Set(NAT64_DEFAULTS),
+  ...DEFAULT_LOCAL_OPTIONS,
+  ...DEFAULT_SYNC_OPTIONS,
 };
 export const optionsReady = (async function() {
   const [localItems, syncItems] = await Promise.all(
       [chrome.storage.local.get(), chrome.storage.sync.get()]);
   for (const [option, value] of Object.entries(localItems)) {
-    if (option == REGULAR_COLOR || option == INCOGNITO_COLOR) {
+    if (DEFAULT_LOCAL_OPTIONS.hasOwnProperty(option)) {
       options[option] = value;
     }
   }
   for (const [option, value] of Object.entries(syncItems)) {
     if (NAT64_VALIDATE.test(option)) {
       options[NAT64_KEY].add(option.slice(NAT64_KEY.length));
+    } else if (DEFAULT_SYNC_OPTIONS.hasOwnProperty(option)) {
+      options[option] = value;
     }
   }
   options.ready = true;
@@ -220,7 +210,7 @@ chrome.storage.local.onChanged.addListener(function(changes) {
   if (!options.ready) return;
   const optionsChanged = [];
   for (const [option, {oldValue, newValue}] of Object.entries(changes)) {
-    if (option == REGULAR_COLOR || option == INCOGNITO_COLOR) {
+    if (DEFAULT_LOCAL_OPTIONS.hasOwnProperty(option)) {
       if (options[option] != newValue) {
         options[option] = newValue;
         optionsChanged.push(option);
@@ -248,6 +238,11 @@ chrome.storage.sync.onChanged.addListener(function(changes) {
       }
       if (!optionsChanged.includes(NAT64_KEY)) {
         optionsChanged.push(NAT64_KEY);
+      }
+    } else if (DEFAULT_SYNC_OPTIONS.hasOwnProperty(option)) {
+      if (options[option] != newValue) {
+        options[option] = newValue;
+        optionsChanged.push(option);
       }
     }
   }
@@ -277,8 +272,29 @@ export function setColorIsDarkMode(option, isDarkMode) {
   const value = isDarkMode ? "lightfg" : "darkfg";
   if (options[option] != value) {
     options[option] = value;
-    chrome.storage.local.set({[option]: value});
+    try {
+      chrome.storage.local.set({[option]: value});
+    } catch (e) {
+      // This happens when testing popup.html standalone.
+      console.error(e)
+    }
     _watchOptionsFunc?.([option]);
+  }
+}
+
+// Remember whether the browser reports HTTP/2 or HTTP/3.
+// Doesn't work in Chrome: https://issues.chromium.org/issues/41432835
+export function sawHttpGt1() {
+  const o = SAW_HTTP_GT_1;
+  if (!options[o]) {
+    options[o] = true;
+    try {
+      chrome.storage.local.set({[o]: true});
+    } catch (e) {
+      console.error(e)
+    }
+    // Nothing is currently watching for this.
+    _watchOptionsFunc?.([o]);
   }
 }
 
@@ -322,7 +338,7 @@ export function revertNAT64() {
 }
 
 export function addEventListenersForFirefoxLinks(root) {
-  if (typeof browser == "undefined") {
+  if (!isFirefox) {
     return;
   }
   const clickHandler = function(e) {
@@ -341,19 +357,15 @@ export function addEventListenersForFirefoxLinks(root) {
   root.addEventListener("auxclick", auxClickHandler);
 }
 
-export const IP4_CHARS = /^[0-9.]+$/;
-export const IP6_CHARS = /^[0-9A-Fa-f]*:[0-9A-Fa-f:.]*$/;
-export const DNS_CHARS = /^[0-9A-Za-z._-]+$/;
-
-export function reformatForNAT64(addr, doLookup = true) {
+export function reformatForNAT64(addr, doLookup=true) {
   let packed128 = "";
   try {
     packed128 = parseIP(addr);
   } catch {
-    return addr;
+    return addr;  // no change
   }
   if (packed128.length != 128/4) {
-    return addr;
+    return addr;  // no change
   }
   const isNAT64 = doLookup && options[NAT64_KEY].has(packed128.slice(0, 96/4));
   return formatIPv6(packed128, /*with_dots=*/isNAT64);
